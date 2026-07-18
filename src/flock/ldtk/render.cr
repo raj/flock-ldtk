@@ -41,6 +41,28 @@ module Flock
           zbase = z.to_f32
           z += 1
           next unless layer.visible
+
+          # Entities layer: draw the editor thumbnail (__tile) of any entity that has one.
+          if layer.type == "Entities"
+            layer.entities.each do |ent|
+              tl = ent.tile || next
+              tuid, tx, ty, tw, th = tl
+              etex = tex_by_uid[tuid]? || next
+              ets = project.tileset(tuid) || next
+              epw = ets.px_wid.to_f32
+              eph = ets.px_hei.to_f32
+              ew = ent.width.to_f32
+              eh = ent.height.to_f32
+              # px is the pivot anchor; the top-left steps back by pivot * size.
+              tlx = level.world_x + layer.offset_x + ent.px_x - ent.pivot_x.to_f32 * ew
+              tly = level.world_y + layer.offset_y + ent.px_y - ent.pivot_y.to_f32 * eh
+              spawn_sprite(world, etex, origin.x + tlx + ew / 2.0f32, origin.y - (tly + eh / 2.0f32),
+                ew, eh, zbase, Flock::Color.new(1.0, 1.0, 1.0, layer.opacity),
+                tx / epw, ty / eph, tw / epw, th / eph)
+            end
+            next
+          end
+
           tiles = layer.tiles
           next if tiles.empty?
           uid = layer.tileset_uid || next
@@ -70,6 +92,30 @@ module Flock
       end
 
       owned
+    end
+
+    # Yields every entity of every Entities layer, together with its anchor position in Flock
+    # world space (its LDtk pivot point, converted Y-down -> Y-up, plus `origin`). Use it to
+    # turn LDtk entities into game entities:
+    #
+    #   Flock::Ldtk.spawn_entities(project, world) do |ent, pos|
+    #     next unless ent.identifier == "Enemy"
+    #     e = world.spawn
+    #     world.add(e, Flock::Transform2D.new(pos))
+    #     world.add(e, Enemy.new(hp: ent.fields.int("hp", 10)))
+    #   end
+    def spawn_entities(project : Project, world : Flock::World, origin : Flock::Vec2 = Flock::Vec2.new,
+                       & : EntityInstance, Flock::Vec2 ->) : Nil
+      project.levels.each do |level|
+        level.layers.each do |layer|
+          next unless layer.type == "Entities" && layer.visible
+          layer.entities.each do |ent|
+            x = origin.x + level.world_x + layer.offset_x + ent.px_x
+            y = origin.y - (level.world_y + layer.offset_y + ent.px_y)
+            yield ent, Flock::Vec2.new(x, y)
+          end
+        end
+      end
     end
 
     # Spawns one textured quad entity (Transform2D + Sprite) and returns it.
