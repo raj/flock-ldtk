@@ -10,6 +10,61 @@ module Flock
   module Ldtk
     extend self
 
+    # Resource holding a rendered project + the textures it owns, released with the app
+    # (before the GpuContext). Inserted by `install`.
+    class Loaded < Flock::Resource
+      getter project : Project
+      getter textures : Array(Flock::Texture)
+
+      def initialize(@project : Project, @textures : Array(Flock::Texture))
+      end
+
+      def release : Nil
+        @textures.each(&.release)
+        @textures.clear
+      end
+    end
+
+    # One-line setup: at startup, load the .ldtk at `path`, render it, and store the result as
+    # a `Loaded` resource (its textures are freed with the app).
+    #
+    #   app.add_plugin(Flock::WindowPlugin.new("Game", 800, 600))
+    #   app.add_plugin(Flock::RenderPlugin.new)
+    #   Flock::Ldtk.install(app, "assets/world.ldtk")
+    def install(app : Flock::App, path : String, origin : Flock::Vec2 = Flock::Vec2.new,
+                intgrid : Bool = false) : Nil
+      app.add_startup do |world, _cmd|
+        gpu = world.resource(Flock::GpuContext)
+        project = Project.load(path)
+        world.insert_resource(Loaded.new(project, render(project, world, gpu, origin, intgrid: intgrid)))
+      end
+    end
+
+    # Flock world-space center of cell (cx, cy) at `grid_size` within `level`.
+    def cell_center(level : Level, cx : Int32, cy : Int32, grid_size : Int32,
+                    origin : Flock::Vec2 = Flock::Vec2.new) : Flock::Vec2
+      Flock::Vec2.new(
+        (origin.x + level.world_x + cx * grid_size + grid_size / 2).to_f32,
+        (origin.y - (level.world_y + cy * grid_size + grid_size / 2)).to_f32)
+    end
+
+    # Inverse of `cell_center`: the cell (cx, cy) a world position falls in within `level`.
+    def world_to_cell(level : Level, pos : Flock::Vec2, grid_size : Int32,
+                      origin : Flock::Vec2 = Flock::Vec2.new) : {Int32, Int32}
+      lx = pos.x - origin.x - level.world_x
+      ly = origin.y - pos.y - level.world_y
+      {(lx / grid_size).floor.to_i, (ly / grid_size).floor.to_i}
+    end
+
+    # The level whose world rectangle contains `pos` (multi-level worlds), or nil.
+    def level_at(project : Project, pos : Flock::Vec2, origin : Flock::Vec2 = Flock::Vec2.new) : Level?
+      lx = pos.x - origin.x
+      ly = origin.y - pos.y
+      project.levels.find do |l|
+        lx >= l.world_x && lx < l.world_x + l.px_wid && ly >= l.world_y && ly < l.world_y + l.px_hei
+      end
+    end
+
     # Spawns every visible tile of every level into `world`, and returns the tileset textures
     # it loaded (release them when you drop the project).
     #
