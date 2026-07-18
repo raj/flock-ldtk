@@ -17,9 +17,12 @@ module Flock
     # Flock's up, so tiles below the top are placed at smaller Y. `textures` optionally
     # overrides a tileset image with a loaded texture, keyed by the tileset's `uid` (handy for
     # procedural sheets / tests); overridden textures are NOT in the returned list.
+    # `intgrid: true` draws IntGrid layers as solid colored quads (each value's def color) —
+    # a debug/collision overlay; by default IntGrid layers render only their auto-tiles.
     def render(project : Project, world : Flock::World, gpu : Flock::GpuContext,
                origin : Flock::Vec2 = Flock::Vec2.new,
-               textures : Hash(Int32, Flock::Texture)? = nil) : Array(Flock::Texture)
+               textures : Hash(Int32, Flock::Texture)? = nil,
+               intgrid : Bool = false) : Array(Flock::Texture)
       tex_by_uid = {} of Int32 => Flock::Texture
       owned = [] of Flock::Texture
       project.tilesets.each do |uid, ts|
@@ -59,6 +62,22 @@ module Flock
               spawn_sprite(world, etex, origin.x + tlx + ew / 2.0f32, origin.y - (tly + eh / 2.0f32),
                 ew, eh, zbase, Flock::Color.new(1.0, 1.0, 1.0, layer.opacity),
                 tx / epw, ty / eph, tw / epw, th / eph)
+            end
+            next
+          end
+
+          # IntGrid debug overlay: one colored quad per non-empty cell.
+          if layer.type == "IntGrid" && intgrid
+            gs = layer.grid_size.to_f32
+            layer.c_hei.times do |cy|
+              layer.c_wid.times do |cx|
+                v = layer.int_at(cx, cy)
+                next if v == 0
+                col = parse_color(layer.int_grid_values[v]?.try(&.color) || "#FFFFFF", layer.opacity)
+                wx = level.world_x + layer.offset_x + cx * gs + gs / 2.0f32
+                wy = level.world_y + layer.offset_y + cy * gs + gs / 2.0f32
+                spawn_quad(world, origin.x + wx, origin.y - wy, gs, gs, zbase, col)
+              end
             end
             next
           end
@@ -116,6 +135,45 @@ module Flock
           end
         end
       end
+    end
+
+    # Yields every non-empty IntGrid cell of every visible IntGrid layer, with its value and
+    # world-space center — build collision / logic from it:
+    #
+    #   Flock::Ldtk.each_int_cell(project) do |layer, cx, cy, value, center|
+    #     add_collider(center, layer.grid_size) if value == 1
+    #   end
+    def each_int_cell(project : Project, origin : Flock::Vec2 = Flock::Vec2.new,
+                      & : LayerInstance, Int32, Int32, Int32, Flock::Vec2 ->) : Nil
+      project.levels.each do |level|
+        level.layers.each do |layer|
+          next unless layer.type == "IntGrid" && layer.visible
+          gs = layer.grid_size
+          layer.c_hei.times do |cy|
+            layer.c_wid.times do |cx|
+              v = layer.int_at(cx, cy)
+              next if v == 0
+              wx = origin.x + level.world_x + layer.offset_x + cx * gs + gs / 2
+              wy = origin.y - (level.world_y + layer.offset_y + cy * gs + gs / 2)
+              yield layer, cx, cy, v, Flock::Vec2.new(wx.to_f32, wy.to_f32)
+            end
+          end
+        end
+      end
+    end
+
+    # Parses an LDtk #RRGGBB color with a given alpha.
+    private def parse_color(hex : String, alpha : Float64) : Flock::Color
+      s = hex.lchop('#')
+      Flock::Color.new(s[0, 2].to_i(16) / 255.0, s[2, 2].to_i(16) / 255.0, s[4, 2].to_i(16) / 255.0, alpha)
+    end
+
+    # Spawns a solid-color quad (a textureless Sprite = solid color).
+    private def spawn_quad(world : Flock::World, cx : Float32, cy : Float32,
+                           w : Float32, h : Float32, z : Float32, color : Flock::Color) : Nil
+      e = world.spawn
+      world.add(e, Flock::Transform2D.new(Flock::Vec2.new(cx, cy)))
+      world.add(e, Flock::Sprite.new(Flock::Vec2.new(w, h), color, z: z))
     end
 
     # Spawns one textured quad entity (Transform2D + Sprite) and returns it.
