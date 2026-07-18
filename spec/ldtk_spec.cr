@@ -109,4 +109,36 @@ describe Flock::Ldtk::Project do
     lvl = Flock::Ldtk::Project.parse(PROJECT).levels.first
     lvl.layers.map(&.identifier).should eq(["Entities", "Collisions", "Tiles"])
   end
+
+  it "loads external levels (.ldtkl) referenced by the project" do
+    dir = File.tempname("flock_ldtk")
+    Dir.mkdir_p(dir)
+    File.write(File.join(dir, "Level_0.ldtkl"), <<-JSON)
+    { "identifier": "Level_0", "iid": "l", "uid": 0, "worldX": 0, "worldY": 0, "pxWid": 32, "pxHei": 32,
+      "fieldInstances": [],
+      "layerInstances": [ { "__identifier": "Tiles", "__type": "Tiles", "__cWid": 2, "__cHei": 2,
+        "__gridSize": 16, "layerDefUid": 10, "pxTotalOffsetX": 0, "pxTotalOffsetY": 0, "__opacity": 1,
+        "visible": true, "__tilesetRelPath": "s.png", "__tilesetDefUid": 1,
+        "gridTiles": [ { "px": [0,0], "src": [0,0], "f": 0, "t": 0 } ],
+        "autoLayerTiles": [], "intGridCsv": [], "entityInstances": [] } ] }
+    JSON
+    File.write(File.join(dir, "world.ldtk"), <<-JSON)
+    { "jsonVersion": "1.5.3", "defaultGridSize": 16, "bgColor": "#000000", "externalLevels": true,
+      "defs": {
+        "tilesets": [ { "uid": 1, "identifier": "S", "relPath": "s.png", "pxWid": 32, "pxHei": 32, "tileGridSize": 16 } ],
+        "layers": [ { "uid": 10, "identifier": "Tiles", "type": "Tiles" } ], "entities": [], "enums": [] },
+      "levels": [ { "identifier": "Level_0", "iid": "l", "uid": 0, "worldX": 0, "worldY": 0,
+        "pxWid": 32, "pxHei": 32, "externalRelPath": "Level_0.ldtkl", "layerInstances": null } ] }
+    JSON
+
+    p = Flock::Ldtk::Project.load(File.join(dir, "world.ldtk"))
+    lvl = p.levels.first
+    lvl.external_rel_path.should eq("Level_0.ldtkl")
+    tiles = lvl.layers.find { |l| l.identifier == "Tiles" }.not_nil!
+    tiles.tiles.size.should eq(1) # pulled from the .ldtkl
+
+    File.delete(File.join(dir, "Level_0.ldtkl"))
+    File.delete(File.join(dir, "world.ldtk"))
+    Dir.delete(dir)
+  end
 end
