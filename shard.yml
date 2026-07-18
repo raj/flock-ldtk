@@ -1,0 +1,24 @@
+name: flock-ldtk
+
+version: 0.1.0
+
+authors:
+  - Raj Deenoo
+
+description: |
+  Parse LDtk (Level Designer Toolkit) projects and render them with the Flock ECS engine.
+  Multi-level worlds; Tiles / AutoLayer / IntGrid / Entities layers; tilesets by relative
+  image path; typed entity + level fields; flip flags; external levels (.ldtkl). The parser
+  is pure Crystal and runs headless; rendering turns tiles into Flock::Sprites and bridges
+  entities to game entities.
+
+crystal: ">= 1.16.0"
+
+license: MIT
+
+# Flock is the neighboring shard. The renderer + entry point pull it in by relative path
+# (../flock), so `shards install` is not required to build the examples/specs — matching
+# Flock's own convention for sibling shards.
+dependencies:
+  flock:
+    path: ../flock

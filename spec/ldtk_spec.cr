@@ -1,0 +1,112 @@
+require "./spec_helper"
+
+# A minimal LDtk project: one tileset, one level with a Tiles layer, an IntGrid layer and an
+# Entities layer (with a typed field). Layer instances are listed top-first, as LDtk does.
+PROJECT = <<-JSON
+{
+  "jsonVersion": "1.5.3",
+  "defaultGridSize": 16,
+  "bgColor": "#7F8093",
+  "externalLevels": false,
+  "defs": {
+    "tilesets": [
+      { "uid": 1, "identifier": "Sheet", "relPath": "sheet.png", "pxWid": 64, "pxHei": 64,
+        "tileGridSize": 16, "spacing": 0, "padding": 0, "__cWid": 4, "__cHei": 4 }
+    ],
+    "layers": [
+      { "uid": 10, "identifier": "Tiles", "type": "Tiles" },
+      { "uid": 11, "identifier": "Collisions", "type": "IntGrid",
+        "intGridValues": [ { "value": 1, "identifier": "solid", "color": "#FF0000" } ] },
+      { "uid": 12, "identifier": "Entities", "type": "Entities" }
+    ],
+    "entities": [ { "uid": 20, "identifier": "Player", "width": 16, "height": 16, "color": "#00FF00" } ],
+    "enums": []
+  },
+  "levels": [
+    {
+      "identifier": "Level_0", "iid": "aaaa", "uid": 0, "worldX": 0, "worldY": 0,
+      "pxWid": 64, "pxHei": 64, "__bgColor": "#3A3A50", "fieldInstances": [],
+      "layerInstances": [
+        { "__identifier": "Entities", "__type": "Entities", "__cWid": 4, "__cHei": 4,
+          "__gridSize": 16, "layerDefUid": 12, "pxTotalOffsetX": 0, "pxTotalOffsetY": 0,
+          "__opacity": 1, "visible": true, "__tilesetRelPath": null, "__tilesetDefUid": null,
+          "gridTiles": [], "autoLayerTiles": [], "intGridCsv": [],
+          "entityInstances": [
+            { "__identifier": "Player", "iid": "p1", "__grid": [1,2], "px": [16,32],
+              "width": 16, "height": 16, "__pivot": [0,0], "__tags": ["hero"],
+              "__tile": { "tilesetUid": 1, "x": 0, "y": 0, "w": 16, "h": 16 },
+              "fieldInstances": [ { "__identifier": "hp", "__type": "Int", "__value": 25 } ] }
+          ] },
+        { "__identifier": "Collisions", "__type": "IntGrid", "__cWid": 4, "__cHei": 4,
+          "__gridSize": 16, "layerDefUid": 11, "pxTotalOffsetX": 0, "pxTotalOffsetY": 0,
+          "__opacity": 1, "visible": true, "__tilesetRelPath": null, "__tilesetDefUid": null,
+          "gridTiles": [], "autoLayerTiles": [],
+          "intGridCsv": [0,0,0,0, 0,1,1,0, 0,1,1,0, 0,0,0,0],
+          "entityInstances": [] },
+        { "__identifier": "Tiles", "__type": "Tiles", "__cWid": 4, "__cHei": 4,
+          "__gridSize": 16, "layerDefUid": 10, "pxTotalOffsetX": 0, "pxTotalOffsetY": 0,
+          "__opacity": 1, "visible": true, "__tilesetRelPath": "sheet.png", "__tilesetDefUid": 1,
+          "gridTiles": [
+            { "px": [0,0], "src": [16,0], "f": 0, "t": 1, "d": [0] },
+            { "px": [16,0], "src": [0,16], "f": 1, "t": 4, "d": [1] }
+          ],
+          "autoLayerTiles": [], "intGridCsv": [], "entityInstances": [] }
+      ]
+    }
+  ]
+}
+JSON
+
+describe Flock::Ldtk::Project do
+  it "parses the project, tilesets and levels" do
+    p = Flock::Ldtk::Project.parse(PROJECT)
+    p.default_grid_size.should eq(16)
+    p.tilesets.size.should eq(1)
+    ts = p.tileset(1).not_nil!
+    ts.identifier.should eq("Sheet")
+    ts.rel_path.should eq("sheet.png")
+    ts.px_wid.should eq(64)
+    p.levels.size.should eq(1)
+    p.level("Level_0").not_nil!.px_wid.should eq(64)
+  end
+
+  it "parses a Tiles layer's tile instances (px / src / flip)" do
+    lvl = Flock::Ldtk::Project.parse(PROJECT).levels.first
+    tiles_layer = lvl.layers.find { |l| l.identifier == "Tiles" }.not_nil!
+    tiles_layer.type.should eq("Tiles")
+    tiles_layer.tileset_uid.should eq(1)
+    tiles_layer.tiles.size.should eq(2)
+    t0 = tiles_layer.tiles[0]
+    t0.px_x.should eq(0); t0.src_x.should eq(16); t0.flip_x?.should be_false
+    t1 = tiles_layer.tiles[1]
+    t1.px_x.should eq(16); t1.src_y.should eq(16); t1.flip_x?.should be_true; t1.flip_y?.should be_false
+  end
+
+  it "parses an IntGrid layer with values + colors from the layer def" do
+    lvl = Flock::Ldtk::Project.parse(PROJECT).levels.first
+    ig = lvl.layers.find { |l| l.identifier == "Collisions" }.not_nil!
+    ig.type.should eq("IntGrid")
+    ig.int_at(1, 1).should eq(1)
+    ig.int_at(0, 0).should eq(0)
+    ig.int_grid_values[1].identifier.should eq("solid")
+    ig.int_grid_values[1].color.should eq("#FF0000")
+  end
+
+  it "parses entities with grid/pixel position, tags, tile and typed fields" do
+    lvl = Flock::Ldtk::Project.parse(PROJECT).levels.first
+    ents = lvl.layers.find { |l| l.identifier == "Entities" }.not_nil!.entities
+    ents.size.should eq(1)
+    e = ents.first
+    e.identifier.should eq("Player")
+    e.grid_x.should eq(1); e.grid_y.should eq(2)
+    e.px_x.should eq(16); e.px_y.should eq(32)
+    e.tags.should eq(["hero"])
+    e.fields.int("hp").should eq(25)
+    e.tile.not_nil!.should eq({1, 0, 0, 16, 16})
+  end
+
+  it "lists layers top-first (LDtk order)" do
+    lvl = Flock::Ldtk::Project.parse(PROJECT).levels.first
+    lvl.layers.map(&.identifier).should eq(["Entities", "Collisions", "Tiles"])
+  end
+end

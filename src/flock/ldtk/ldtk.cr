@@ -1,0 +1,323 @@
+# LDtk (Level Designer Toolkit) parser — pure Crystal, no Flock/native dependency, so a
+# project can be parsed headless (tests, tooling). Rendering with Flock lives in `render.cr`.
+#
+# LDtk is JSON. A project has shared definitions (tilesets, layer defs, enums) and a list of
+# levels positioned in a world; each level has layer instances (Tiles / AutoLayer / IntGrid /
+# Entities). Tiles are given explicitly as {px, src, flip}. LDtk space is Y-down, origin
+# top-left; layer instances are listed TOP-first.
+require "json"
+
+module Flock
+  module Ldtk
+    # Typed custom field instances (on levels and entities). Values are kept as raw JSON with
+    # LDtk's declared `__type`; typed accessors convert on demand.
+    class Fields
+      getter values : Hash(String, JSON::Any)
+      getter types : Hash(String, String)
+
+      def initialize(@values = {} of String => JSON::Any, @types = {} of String => String)
+      end
+
+      def empty? : Bool
+        @values.empty?
+      end
+
+      def has?(name : String) : Bool
+        @values.has_key?(name)
+      end
+
+      # Raw JSON value (nil if absent). Use for arrays / points / enums.
+      def raw(name : String) : JSON::Any?
+        @values[name]?
+      end
+
+      def type(name : String) : String?
+        @types[name]?
+      end
+
+      def int(name : String, default : Int32 = 0) : Int32
+        @values[name]?.try(&.as_i?) || default
+      end
+
+      def float(name : String, default : Float64 = 0.0) : Float64
+        @values[name]?.try(&.as_f?) || default
+      end
+
+      def bool(name : String, default : Bool = false) : Bool
+        (v = @values[name]?) ? (v.as_bool? || default) : default
+      end
+
+      def string(name : String, default : String = "") : String
+        @values[name]?.try(&.as_s?) || default
+      end
+
+      def self.parse(arr : JSON::Any?) : Fields
+        values = {} of String => JSON::Any
+        types = {} of String => String
+        arr.try(&.as_a?).try &.each do |f|
+          id = f["__identifier"].as_s
+          values[id] = f["__value"]
+          types[id] = f["__type"]?.try(&.as_s?) || ""
+        end
+        Fields.new(values, types)
+      end
+    end
+
+    # One placed tile: its top-left pixel in the layer (`px`), its top-left pixel in the
+    # tileset image (`src`), and LDtk flip bits (1 = X, 2 = Y). `tile_id` is the tileset cell.
+    struct TileInstance
+      getter px_x : Int32
+      getter px_y : Int32
+      getter src_x : Int32
+      getter src_y : Int32
+      getter flip : Int32
+      getter tile_id : Int32
+
+      def initialize(@px_x, @px_y, @src_x, @src_y, @flip, @tile_id)
+      end
+
+      def flip_x? : Bool
+        (@flip & 1) != 0
+      end
+
+      def flip_y? : Bool
+        (@flip & 2) != 0
+      end
+
+      def self.parse(j : JSON::Any) : TileInstance
+        px = j["px"].as_a
+        src = j["src"].as_a
+        new(px[0].as_i, px[1].as_i, src[0].as_i, src[1].as_i,
+          j["f"]?.try(&.as_i) || 0, j["t"]?.try(&.as_i) || 0)
+      end
+    end
+
+    # A tileset definition: its image (`rel_path`, relative to the .ldtk file), pixel size,
+    # tile grid size, spacing/padding, and column/row counts.
+    class TilesetDef
+      getter uid : Int32
+      getter identifier : String
+      getter rel_path : String
+      getter px_wid : Int32
+      getter px_hei : Int32
+      getter tile_grid_size : Int32
+      getter spacing : Int32
+      getter padding : Int32
+      getter c_wid : Int32
+      getter c_hei : Int32
+
+      def initialize(@uid, @identifier, @rel_path, @px_wid, @px_hei, @tile_grid_size,
+                     @spacing, @padding, @c_wid, @c_hei)
+      end
+    end
+
+    # One value of an IntGrid layer (from its layer definition): the integer, its name and
+    # color (used to visualise the grid).
+    struct IntGridValue
+      getter value : Int32
+      getter identifier : String
+      getter color : String
+
+      def initialize(@value, @identifier, @color)
+      end
+    end
+
+    # An entity placed in an Entities layer: its type (`identifier`), grid + pixel position,
+    # size, pivot (0..1), tags, custom fields, and optional tileset thumbnail.
+    class EntityInstance
+      getter identifier : String
+      getter iid : String
+      getter grid_x : Int32
+      getter grid_y : Int32
+      getter px_x : Int32 # top-left of the entity's bounds, before pivot
+      getter px_y : Int32
+      getter width : Int32
+      getter height : Int32
+      getter pivot_x : Float64
+      getter pivot_y : Float64
+      getter tags : Array(String)
+      getter fields : Fields
+      # {tilesetUid, x, y, w, h} in the tileset image, or nil.
+      getter tile : Tuple(Int32, Int32, Int32, Int32, Int32)?
+
+      def initialize(@identifier, @iid, @grid_x, @grid_y, @px_x, @px_y, @width, @height,
+                     @pivot_x, @pivot_y, @tags, @fields, @tile)
+      end
+
+      def self.parse(j : JSON::Any) : EntityInstance
+        grid = j["__grid"].as_a
+        px = j["px"].as_a
+        pivot = j["__pivot"]?.try(&.as_a)
+        tile =
+          if t = j["__tile"]?
+            {t["tilesetUid"].as_i, t["x"].as_i, t["y"].as_i, t["w"].as_i, t["h"].as_i}
+          end
+        new(j["__identifier"].as_s, j["iid"]?.try(&.as_s) || "",
+          grid[0].as_i, grid[1].as_i, px[0].as_i, px[1].as_i,
+          j["width"].as_i, j["height"].as_i,
+          pivot.try(&.[0].as_f) || 0.0, pivot.try(&.[1].as_f) || 0.0,
+          j["__tags"]?.try(&.as_a.map(&.as_s)) || [] of String,
+          Fields.parse(j["fieldInstances"]?),
+          tile)
+      end
+    end
+
+    # A layer instance in a level. `type` is "Tiles" | "AutoLayer" | "IntGrid" | "Entities".
+    # `tiles` is the drawable tiles (grid + auto). IntGrid values are 0 (empty) or a defined
+    # value; `int_grid_values` maps them to name/color (copied from the layer def).
+    class LayerInstance
+      getter identifier : String
+      getter type : String
+      getter c_wid : Int32
+      getter c_hei : Int32
+      getter grid_size : Int32
+      getter offset_x : Int32
+      getter offset_y : Int32
+      getter opacity : Float64
+      getter visible : Bool
+      getter tileset_rel_path : String?
+      getter tileset_uid : Int32?
+      getter grid_tiles : Array(TileInstance)
+      getter auto_tiles : Array(TileInstance)
+      getter int_grid : Array(Int32)
+      getter entities : Array(EntityInstance)
+      getter int_grid_values : Hash(Int32, IntGridValue)
+
+      def initialize(@identifier, @type, @c_wid, @c_hei, @grid_size, @offset_x, @offset_y,
+                     @opacity, @visible, @tileset_rel_path, @tileset_uid, @grid_tiles,
+                     @auto_tiles, @int_grid, @entities, @int_grid_values)
+      end
+
+      # All drawable tiles (an AutoLayer/IntGrid uses auto tiles; a Tiles layer uses grid tiles).
+      def tiles : Array(TileInstance)
+        @auto_tiles.empty? ? @grid_tiles : @auto_tiles
+      end
+
+      # IntGrid value at a cell (0 = empty).
+      def int_at(cx : Int32, cy : Int32) : Int32
+        @int_grid[cy * @c_wid + cx]? || 0
+      end
+    end
+
+    # A level: its world position/size, background color, custom fields and layer instances
+    # (top-first). When `layers` is empty and `external_rel_path` is set, the level's contents
+    # live in a separate .ldtkl file (loaded by `Project.load`).
+    class Level
+      getter identifier : String
+      getter iid : String
+      getter uid : Int32
+      getter world_x : Int32
+      getter world_y : Int32
+      getter px_wid : Int32
+      getter px_hei : Int32
+      getter bg_color : String?
+      getter fields : Fields
+      getter layers : Array(LayerInstance)
+      getter external_rel_path : String?
+
+      def initialize(@identifier, @iid, @uid, @world_x, @world_y, @px_wid, @px_hei,
+                     @bg_color, @fields, @layers, @external_rel_path)
+      end
+    end
+
+    # A parsed LDtk project: shared tileset definitions and the world's levels. `dir` is the
+    # directory the .ldtk was loaded from (resolves tileset images + external levels).
+    class Project
+      getter default_grid_size : Int32
+      getter bg_color : String
+      getter tilesets : Hash(Int32, TilesetDef)
+      getter levels : Array(Level)
+      getter dir : String
+      getter external_levels : Bool
+
+      def initialize(@default_grid_size, @bg_color, @tilesets, @levels, @dir, @external_levels)
+      end
+
+      def tileset(uid : Int32) : TilesetDef?
+        @tilesets[uid]?
+      end
+
+      def level(identifier : String) : Level?
+        @levels.find { |l| l.identifier == identifier }
+      end
+
+      def self.load(path : String) : Project
+        parse(File.read(path), File.dirname(path))
+      end
+
+      def self.parse(json : String, dir : String = ".") : Project
+        doc = JSON.parse(json)
+        defs = doc["defs"]
+
+        tilesets = {} of Int32 => TilesetDef
+        (defs["tilesets"]?.try(&.as_a) || [] of JSON::Any).each do |t|
+          next unless t["relPath"]?.try(&.as_s?) # embedded-atlas tilesets have no relPath
+          tilesets[t["uid"].as_i] = TilesetDef.new(
+            t["uid"].as_i, t["identifier"].as_s, t["relPath"].as_s,
+            t["pxWid"].as_i, t["pxHei"].as_i, t["tileGridSize"].as_i,
+            t["spacing"]?.try(&.as_i) || 0, t["padding"]?.try(&.as_i) || 0,
+            t["__cWid"]?.try(&.as_i) || 0, t["__cHei"]?.try(&.as_i) || 0)
+        end
+
+        # Layer defs give IntGrid value colors (the layer instances don't repeat them).
+        int_values = {} of Int32 => Hash(Int32, IntGridValue)
+        (defs["layers"]?.try(&.as_a) || [] of JSON::Any).each do |ld|
+          vals = {} of Int32 => IntGridValue
+          (ld["intGridValues"]?.try(&.as_a) || [] of JSON::Any).each do |iv|
+            v = iv["value"].as_i
+            vals[v] = IntGridValue.new(v, iv["identifier"]?.try(&.as_s?) || "",
+              iv["color"]?.try(&.as_s?) || "#FFFFFF")
+          end
+          int_values[ld["uid"].as_i] = vals
+        end
+
+        external = doc["externalLevels"]?.try(&.as_bool?) || false
+        levels = (doc["levels"]?.try(&.as_a) || [] of JSON::Any).map do |lv|
+          parse_level(lv, int_values, dir, external)
+        end
+
+        Project.new(
+          doc["defaultGridSize"]?.try(&.as_i) || 16,
+          doc["bgColor"]?.try(&.as_s?) || "#000000",
+          tilesets, levels, dir, external)
+      end
+
+      private def self.parse_level(lv : JSON::Any, int_values : Hash(Int32, Hash(Int32, IntGridValue)),
+                                   dir : String, external : Bool) : Level
+        ext_path = lv["externalRelPath"]?.try(&.as_s?)
+        # With external levels the layerInstances are null here and live in a separate .ldtkl.
+        src = lv
+        if ext_path && lv["layerInstances"]?.try(&.as_a?).nil?
+          src = JSON.parse(File.read(File.join(dir, ext_path)))
+        end
+
+        layers = (src["layerInstances"]?.try(&.as_a?) || [] of JSON::Any).map do |li|
+          parse_layer(li, int_values)
+        end
+
+        Level.new(
+          lv["identifier"].as_s, lv["iid"]?.try(&.as_s) || "", lv["uid"].as_i,
+          lv["worldX"]?.try(&.as_i) || 0, lv["worldY"]?.try(&.as_i) || 0,
+          lv["pxWid"].as_i, lv["pxHei"].as_i,
+          lv["__bgColor"]?.try(&.as_s?), Fields.parse(lv["fieldInstances"]?),
+          layers, ext_path)
+      end
+
+      private def self.parse_layer(li : JSON::Any, int_values : Hash(Int32, Hash(Int32, IntGridValue))) : LayerInstance
+        grid_tiles = (li["gridTiles"]?.try(&.as_a) || [] of JSON::Any).map { |t| TileInstance.parse(t) }
+        auto_tiles = (li["autoLayerTiles"]?.try(&.as_a) || [] of JSON::Any).map { |t| TileInstance.parse(t) }
+        int_grid = (li["intGridCsv"]?.try(&.as_a) || [] of JSON::Any).map(&.as_i)
+        entities = (li["entityInstances"]?.try(&.as_a) || [] of JSON::Any).map { |e| EntityInstance.parse(e) }
+
+        LayerInstance.new(
+          li["__identifier"].as_s, li["__type"].as_s,
+          li["__cWid"].as_i, li["__cHei"].as_i, li["__gridSize"].as_i,
+          li["pxTotalOffsetX"]?.try(&.as_i) || 0, li["pxTotalOffsetY"]?.try(&.as_i) || 0,
+          li["__opacity"]?.try(&.as_f?) || 1.0, li["visible"]?.try(&.as_bool?) != false,
+          li["__tilesetRelPath"]?.try(&.as_s?), li["__tilesetDefUid"]?.try(&.as_i?),
+          grid_tiles, auto_tiles, int_grid, entities,
+          int_values[li["layerDefUid"]?.try(&.as_i)]? || {} of Int32 => IntGridValue)
+      end
+    end
+  end
+end
