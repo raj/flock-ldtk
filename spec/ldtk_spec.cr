@@ -164,6 +164,26 @@ describe Flock::Ldtk::Project do
     ts.data(0).should be_nil
   end
 
+  it "parses multi-world projects (worlds[]) and flattens levels" do
+    json = <<-JSON
+    { "jsonVersion": "1.5.3", "defaultGridSize": 16, "bgColor": "#000000", "externalLevels": false,
+      "defs": { "tilesets": [], "layers": [], "entities": [], "enums": [] },
+      "levels": [],
+      "worlds": [
+        { "identifier": "Overworld", "iid": "w1", "worldLayout": "GridVania", "worldGridWidth": 256, "worldGridHeight": 256,
+          "levels": [ { "identifier": "A", "iid": "a", "uid": 0, "worldX": 0, "worldY": 0, "pxWid": 16, "pxHei": 16, "fieldInstances": [], "layerInstances": [] } ] },
+        { "identifier": "Dungeon", "iid": "w2", "worldLayout": "Free", "worldGridWidth": 0, "worldGridHeight": 0,
+          "levels": [ { "identifier": "B", "iid": "b", "uid": 1, "worldX": 0, "worldY": 0, "pxWid": 16, "pxHei": 16, "fieldInstances": [], "layerInstances": [] } ] }
+      ]
+    }
+    JSON
+    p = Flock::Ldtk::Project.parse(json)
+    p.worlds.size.should eq(2)
+    p.worlds[0].identifier.should eq("Overworld")
+    p.worlds[0].world_layout.should eq("GridVania")
+    p.levels.map(&.identifier).should eq(["A", "B"]) # flattened across worlds
+  end
+
   it "loads external levels (.ldtkl) referenced by the project" do
     dir = File.tempname("flock_ldtk")
     Dir.mkdir_p(dir)

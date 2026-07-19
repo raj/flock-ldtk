@@ -304,6 +304,20 @@ module Flock
       end
     end
 
+    # A world: a named group of levels with a layout. Modern LDtk projects have several
+    # (`worlds`); legacy/single-world ones expose one default world wrapping the root levels.
+    class World
+      getter identifier : String
+      getter iid : String
+      getter world_layout : String # "Free" | "GridVania" | "LinearHorizontal" | "LinearVertical"
+      getter grid_width : Int32
+      getter grid_height : Int32
+      getter levels : Array(Level)
+
+      def initialize(@identifier, @iid, @world_layout, @grid_width, @grid_height, @levels)
+      end
+    end
+
     # A parsed LDtk project: shared tileset definitions and the world's levels. `dir` is the
     # directory the .ldtk was loaded from (resolves tileset images + external levels).
     class Project
@@ -311,11 +325,14 @@ module Flock
       getter bg_color : String
       getter tilesets : Hash(Int32, TilesetDef)
       getter enums : Hash(String, EnumDef)
+      getter worlds : Array(World)
+      # All levels across every world, flattened (draw/parse order).
       getter levels : Array(Level)
       getter dir : String
       getter external_levels : Bool
 
-      def initialize(@default_grid_size, @bg_color, @tilesets, @enums, @levels, @dir, @external_levels)
+      def initialize(@default_grid_size, @bg_color, @tilesets, @enums, @worlds, @levels,
+                     @dir, @external_levels)
       end
 
       def tileset(uid : Int32) : TilesetDef?
@@ -380,14 +397,33 @@ module Flock
         end
 
         external = doc["externalLevels"]?.try(&.as_bool?) || false
-        levels = (doc["levels"]?.try(&.as_a) || [] of JSON::Any).map do |lv|
-          parse_level(lv, int_values, dir, external)
-        end
+
+        # Modern projects list `worlds`; legacy/single-world ones put `levels` at the root.
+        worlds =
+          if ws = doc["worlds"]?.try(&.as_a?)
+            ws.map do |w|
+              World.new(w["identifier"]?.try(&.as_s?) || "", w["iid"]?.try(&.as_s?) || "",
+                w["worldLayout"]?.try(&.as_s?) || "Free",
+                w["worldGridWidth"]?.try(&.as_i?) || 0, w["worldGridHeight"]?.try(&.as_i?) || 0,
+                parse_levels(w["levels"]?, int_values, dir, external))
+            end
+          else
+            [World.new(doc["identifier"]?.try(&.as_s?) || "World", doc["iid"]?.try(&.as_s?) || "",
+              doc["worldLayout"]?.try(&.as_s?) || "Free",
+              doc["worldGridWidth"]?.try(&.as_i?) || 0, doc["worldGridHeight"]?.try(&.as_i?) || 0,
+              parse_levels(doc["levels"]?, int_values, dir, external))]
+          end
+        levels = worlds.flat_map(&.levels)
 
         Project.new(
           doc["defaultGridSize"]?.try(&.as_i) || 16,
           doc["bgColor"]?.try(&.as_s?) || "#000000",
-          tilesets, enums, levels, dir, external)
+          tilesets, enums, worlds, levels, dir, external)
+      end
+
+      private def self.parse_levels(arr : JSON::Any?, int_values : Hash(Int32, Hash(Int32, IntGridValue)),
+                                    dir : String, external : Bool) : Array(Level)
+        (arr.try(&.as_a?) || [] of JSON::Any).map { |lv| parse_level(lv, int_values, dir, external) }
       end
 
       private def self.parse_level(lv : JSON::Any, int_values : Hash(Int32, Hash(Int32, IntGridValue)),
