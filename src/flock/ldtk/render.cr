@@ -184,7 +184,7 @@ module Flock
           gs = layer.grid_size.to_f32
           uw = gs / pw
           uh = gs / ph
-          color = Flock::Color.new(1.0, 1.0, 1.0, layer.opacity)
+          lop = layer.opacity
           # Absolute top-left of this layer in LDtk space (level world pos + layer offset).
           base_x = level.world_x + layer.offset_x
           base_y = level.world_y + layer.offset_y
@@ -199,6 +199,7 @@ module Flock
             end
             sx = t.flip_x? ? -1.0f32 : 1.0f32
             sy = t.flip_y? ? -1.0f32 : 1.0f32
+            color = Flock::Color.new(1.0, 1.0, 1.0, lop * t.alpha)
             spawn_sprite(world, tex, cx, cy, gs, gs, zbase, color, u, v, uw, uh, sx, sy)
           end
         end

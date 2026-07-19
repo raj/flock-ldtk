@@ -112,8 +112,9 @@ module Flock
       getter src_y : Int32
       getter flip : Int32
       getter tile_id : Int32
+      getter alpha : Float64 # per-tile opacity (LDtk "a"), 1.0 = opaque
 
-      def initialize(@px_x, @px_y, @src_x, @src_y, @flip, @tile_id)
+      def initialize(@px_x, @px_y, @src_x, @src_y, @flip, @tile_id, @alpha = 1.0)
       end
 
       def flip_x? : Bool
@@ -128,7 +129,7 @@ module Flock
         px = j["px"].as_a
         src = j["src"].as_a
         new(px[0].as_i, px[1].as_i, src[0].as_i, src[1].as_i,
-          j["f"]?.try(&.as_i) || 0, j["t"]?.try(&.as_i) || 0)
+          j["f"]?.try(&.as_i) || 0, j["t"]?.try(&.as_i) || 0, j["a"]?.try(&.as_f?) || 1.0)
       end
     end
 
