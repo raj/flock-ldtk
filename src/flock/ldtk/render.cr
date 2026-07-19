@@ -74,10 +74,15 @@ module Flock
     # procedural sheets / tests); overridden textures are NOT in the returned list.
     # `intgrid: true` draws IntGrid layers as solid colored quads (each value's def color) —
     # a debug/collision overlay; by default IntGrid layers render only their auto-tiles.
+    # `only` renders only the named levels (nil = all) — e.g. the level the player is in plus
+    # its neighbours. `bounds` (min_x, min_y, max_x, max_y in Flock world space) skips tiles
+    # whose center falls outside, to cull a large level to the camera view.
     def render(project : Project, world : Flock::World, gpu : Flock::GpuContext,
                origin : Flock::Vec2 = Flock::Vec2.new,
                textures : Hash(Int32, Flock::Texture)? = nil,
-               intgrid : Bool = false) : Array(Flock::Texture)
+               intgrid : Bool = false,
+               only : Enumerable(String)? = nil,
+               bounds : Tuple(Float32, Float32, Float32, Float32)? = nil) : Array(Flock::Texture)
       tex_by_uid = {} of Int32 => Flock::Texture
       owned = [] of Flock::Texture
       project.tilesets.each do |uid, ts|
@@ -95,6 +100,7 @@ module Flock
       # the top layer the highest z (drawn last). Levels keep stacking as the counter grows.
       z = 0
       project.levels.each do |level|
+        next if only && !only.includes?(level.identifier)
         # Level background image, below the level's layers.
         if bgrel = level.bg_rel_path
           bgtex = Flock::Texture.load(gpu, File.join(project.dir, bgrel),
@@ -188,6 +194,9 @@ module Flock
             v = t.src_y / ph
             cx = origin.x + base_x + t.px_x + gs / 2.0f32
             cy = origin.y - (base_y + t.px_y + gs / 2.0f32)
+            if b = bounds
+              next if cx < b[0] || cy < b[1] || cx > b[2] || cy > b[3]
+            end
             sx = t.flip_x? ? -1.0f32 : 1.0f32
             sy = t.flip_y? ? -1.0f32 : 1.0f32
             spawn_sprite(world, tex, cx, cy, gs, gs, zbase, color, u, v, uw, uh, sx, sy)
