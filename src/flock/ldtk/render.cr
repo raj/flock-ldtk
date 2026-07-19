@@ -10,6 +10,36 @@ module Flock
   module Ldtk
     extend self
 
+    # Attached by `render` to the sprites of a parallax layer. `apply_parallax` repositions
+    # them each frame to `base + factor * camera` (factor 0 = world-fixed, 1 = camera-fixed).
+    struct Parallax
+      include Flock::Component
+      property base_x : Float32
+      property base_y : Float32
+      property factor_x : Float32
+      property factor_y : Float32
+
+      def initialize(@base_x, @base_y, @factor_x, @factor_y)
+      end
+    end
+
+    # Repositions every parallax sprite for the given camera center. Call once per frame.
+    def apply_parallax(world : Flock::World, camera : Flock::Vec2) : Nil
+      world.query(Flock::Transform2D, Parallax) do |_e, tf, pa|
+        p = pa.value
+        t = tf.value
+        t.position = Flock::Vec2.new(p.base_x + p.factor_x * camera.x, p.base_y + p.factor_y * camera.y)
+        tf.value = t
+      end
+    end
+
+    # Same, reading the first active Camera2D's position from the world.
+    def apply_parallax(world : Flock::World) : Nil
+      cam = nil
+      world.query(Flock::Camera2D) { |_e, c| cam = c.value.position if cam.nil? && c.value.active }
+      apply_parallax(world, cam.not_nil!) if cam
+    end
+
     # Resource holding a rendered project + the textures it owns, released with the app
     # (before the GpuContext). Inserted by `install`.
     class Loaded < Flock::Resource
@@ -38,6 +68,8 @@ module Flock
         project = Project.load(path)
         world.insert_resource(Loaded.new(project, render(project, world, gpu, origin, intgrid: intgrid)))
       end
+      # Reposition parallax layers relative to the camera each frame (no-op if none).
+      app.add_system(Flock::Schedule::Update) { |world, _cmd| apply_parallax(world) }
     end
 
     # Flock world-space center of cell (cx, cy) at `grid_size` within `level`.
@@ -145,14 +177,15 @@ module Flock
                 _tuid, tx, ty, tw, th = tl
                 epw = ets.px_wid.to_f32
                 eph = ets.px_hei.to_f32
-                spawn_sprite(world, etex, cx, cy, ew, eh, zbase,
+                e = spawn_sprite(world, etex, cx, cy, ew, eh, zbase,
                   Flock::Color.new(1.0, 1.0, 1.0, layer.opacity),
                   tx / epw, ty / eph, tw / epw, th / eph)
               else
                 # No tile: draw the entity's resolved color as a translucent box, like the editor.
                 hex = ent.smart_color || project.entity_def(ent.identifier).try(&.color) || "#808080"
-                spawn_quad(world, cx, cy, ew, eh, zbase, parse_color(hex, layer.opacity * 0.85))
+                e = spawn_quad(world, cx, cy, ew, eh, zbase, parse_color(hex, layer.opacity * 0.85))
               end
+              maybe_parallax(world, e, cx, cy, layer.parallax_x, layer.parallax_y)
             end
             next
           end
@@ -167,7 +200,10 @@ module Flock
                 col = parse_color(layer.int_grid_values[v]?.try(&.color) || "#FFFFFF", layer.opacity)
                 wx = level.world_x + layer.offset_x + cx * gs + gs / 2.0f32
                 wy = level.world_y + layer.offset_y + cy * gs + gs / 2.0f32
-                spawn_quad(world, origin.x + wx, origin.y - wy, gs, gs, zbase, col)
+                qx = origin.x + wx
+                qy = origin.y - wy
+                e = spawn_quad(world, qx, qy, gs, gs, zbase, col)
+                maybe_parallax(world, e, qx, qy, layer.parallax_x, layer.parallax_y)
               end
             end
             next
@@ -200,7 +236,8 @@ module Flock
             sx = t.flip_x? ? -1.0f32 : 1.0f32
             sy = t.flip_y? ? -1.0f32 : 1.0f32
             color = Flock::Color.new(1.0, 1.0, 1.0, lop * t.alpha)
-            spawn_sprite(world, tex, cx, cy, gs, gs, zbase, color, u, v, uw, uh, sx, sy)
+            e = spawn_sprite(world, tex, cx, cy, gs, gs, zbase, color, u, v, uw, uh, sx, sy)
+            maybe_parallax(world, e, cx, cy, layer.parallax_x, layer.parallax_y)
           end
         end
       end
@@ -263,12 +300,20 @@ module Flock
       Flock::Color.new(s[0, 2].to_i(16) / 255.0, s[2, 2].to_i(16) / 255.0, s[4, 2].to_i(16) / 255.0, alpha)
     end
 
-    # Spawns a solid-color quad (a textureless Sprite = solid color).
+    # Spawns a solid-color quad (a textureless Sprite = solid color) and returns it.
     private def spawn_quad(world : Flock::World, cx : Float32, cy : Float32,
-                           w : Float32, h : Float32, z : Float32, color : Flock::Color) : Nil
+                           w : Float32, h : Float32, z : Float32, color : Flock::Color) : Flock::Entity
       e = world.spawn
       world.add(e, Flock::Transform2D.new(Flock::Vec2.new(cx, cy)))
       world.add(e, Flock::Sprite.new(Flock::Vec2.new(w, h), color, z: z))
+      e
+    end
+
+    # Attaches a Parallax component to a just-spawned sprite if its layer has parallax factors.
+    private def maybe_parallax(world : Flock::World, e : Flock::Entity, cx : Float32, cy : Float32,
+                               fx : Float64, fy : Float64) : Nil
+      return if fx == 0.0 && fy == 0.0
+      world.add(e, Parallax.new(cx, cy, fx.to_f32, fy.to_f32))
     end
 
     # Spawns one textured quad entity (Transform2D + Sprite) and returns it.

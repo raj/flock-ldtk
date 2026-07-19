@@ -287,10 +287,16 @@ module Flock
       getter int_grid : Array(Int32)
       getter entities : Array(EntityInstance)
       getter int_grid_values : Hash(Int32, IntGridValue)
+      # Parallax factors from the layer def (0 = moves with the world, 1 = sticks to the
+      # camera). `apply_parallax` shifts the layer's sprites by factor * camera position.
+      getter parallax_x : Float64
+      getter parallax_y : Float64
+      getter parallax_scaling : Bool
 
       def initialize(@identifier, @type, @c_wid, @c_hei, @grid_size, @offset_x, @offset_y,
                      @opacity, @visible, @tileset_rel_path, @tileset_uid, @grid_tiles,
-                     @auto_tiles, @int_grid, @entities, @int_grid_values)
+                     @auto_tiles, @int_grid, @entities, @int_grid_values,
+                     @parallax_x = 0.0, @parallax_y = 0.0, @parallax_scaling = false)
       end
 
       # All drawable tiles (an AutoLayer/IntGrid uses auto tiles; a Tiles layer uses grid tiles).
@@ -301,6 +307,18 @@ module Flock
       # IntGrid value at a cell (0 = empty).
       def int_at(cx : Int32, cy : Int32) : Int32
         @int_grid[cy * @c_wid + cx]? || 0
+      end
+    end
+
+    # Denormalized layer-definition data the layer instances need (they don't repeat it):
+    # IntGrid value colors and parallax settings, keyed by the layer def uid.
+    struct LayerDefInfo
+      getter int_grid_values : Hash(Int32, IntGridValue)
+      getter parallax_x : Float64
+      getter parallax_y : Float64
+      getter parallax_scaling : Bool
+
+      def initialize(@int_grid_values, @parallax_x, @parallax_y, @parallax_scaling)
       end
     end
 
@@ -454,8 +472,8 @@ module Flock
             ed["tags"]?.try(&.as_a.map(&.as_s)) || [] of String)
         end
 
-        # Layer defs give IntGrid value colors (the layer instances don't repeat them).
-        int_values = {} of Int32 => Hash(Int32, IntGridValue)
+        # Layer defs give IntGrid value colors and parallax settings (the instances don't).
+        layer_defs = {} of Int32 => LayerDefInfo
         (defs["layers"]?.try(&.as_a) || [] of JSON::Any).each do |ld|
           vals = {} of Int32 => IntGridValue
           (ld["intGridValues"]?.try(&.as_a) || [] of JSON::Any).each do |iv|
@@ -463,7 +481,10 @@ module Flock
             vals[v] = IntGridValue.new(v, iv["identifier"]?.try(&.as_s?) || "",
               iv["color"]?.try(&.as_s?) || "#FFFFFF")
           end
-          int_values[ld["uid"].as_i] = vals
+          layer_defs[ld["uid"].as_i] = LayerDefInfo.new(vals,
+            ld["parallaxFactorX"]?.try(&.as_f?) || 0.0,
+            ld["parallaxFactorY"]?.try(&.as_f?) || 0.0,
+            ld["parallaxScaling"]?.try(&.as_bool?) || false)
         end
 
         external = doc["externalLevels"]?.try(&.as_bool?) || false
@@ -475,13 +496,13 @@ module Flock
               World.new(w["identifier"]?.try(&.as_s?) || "", w["iid"]?.try(&.as_s?) || "",
                 w["worldLayout"]?.try(&.as_s?) || "Free",
                 w["worldGridWidth"]?.try(&.as_i?) || 0, w["worldGridHeight"]?.try(&.as_i?) || 0,
-                parse_levels(w["levels"]?, int_values, dir, external))
+                parse_levels(w["levels"]?, layer_defs, dir, external))
             end
           else
             [World.new(doc["identifier"]?.try(&.as_s?) || "World", doc["iid"]?.try(&.as_s?) || "",
               doc["worldLayout"]?.try(&.as_s?) || "Free",
               doc["worldGridWidth"]?.try(&.as_i?) || 0, doc["worldGridHeight"]?.try(&.as_i?) || 0,
-              parse_levels(doc["levels"]?, int_values, dir, external))]
+              parse_levels(doc["levels"]?, layer_defs, dir, external))]
           end
         levels = worlds.flat_map(&.levels)
 
@@ -491,12 +512,12 @@ module Flock
           tilesets, enums, entity_defs, worlds, levels, dir, external)
       end
 
-      private def self.parse_levels(arr : JSON::Any?, int_values : Hash(Int32, Hash(Int32, IntGridValue)),
+      private def self.parse_levels(arr : JSON::Any?, layer_defs : Hash(Int32, LayerDefInfo),
                                     dir : String, external : Bool) : Array(Level)
-        (arr.try(&.as_a?) || [] of JSON::Any).map { |lv| parse_level(lv, int_values, dir, external) }
+        (arr.try(&.as_a?) || [] of JSON::Any).map { |lv| parse_level(lv, layer_defs, dir, external) }
       end
 
-      private def self.parse_level(lv : JSON::Any, int_values : Hash(Int32, Hash(Int32, IntGridValue)),
+      private def self.parse_level(lv : JSON::Any, layer_defs : Hash(Int32, LayerDefInfo),
                                    dir : String, external : Bool) : Level
         ext_path = lv["externalRelPath"]?.try(&.as_s?)
         # With external levels the layerInstances are null here and live in a separate .ldtkl.
@@ -506,7 +527,7 @@ module Flock
         end
 
         layers = (src["layerInstances"]?.try(&.as_a?) || [] of JSON::Any).map do |li|
-          parse_layer(li, int_values)
+          parse_layer(li, layer_defs)
         end
 
         bg_pos =
@@ -531,11 +552,12 @@ module Flock
           layers, ext_path, lv["bgRelPath"]?.try(&.as_s?), bg_pos, neighbours)
       end
 
-      private def self.parse_layer(li : JSON::Any, int_values : Hash(Int32, Hash(Int32, IntGridValue))) : LayerInstance
+      private def self.parse_layer(li : JSON::Any, layer_defs : Hash(Int32, LayerDefInfo)) : LayerInstance
         grid_tiles = (li["gridTiles"]?.try(&.as_a) || [] of JSON::Any).map { |t| TileInstance.parse(t) }
         auto_tiles = (li["autoLayerTiles"]?.try(&.as_a) || [] of JSON::Any).map { |t| TileInstance.parse(t) }
         int_grid = (li["intGridCsv"]?.try(&.as_a) || [] of JSON::Any).map(&.as_i)
         entities = (li["entityInstances"]?.try(&.as_a) || [] of JSON::Any).map { |e| EntityInstance.parse(e) }
+        di = layer_defs[li["layerDefUid"]?.try(&.as_i)]?
 
         LayerInstance.new(
           li["__identifier"].as_s, li["__type"].as_s,
@@ -544,7 +566,8 @@ module Flock
           li["__opacity"]?.try(&.as_f?) || 1.0, li["visible"]?.try(&.as_bool?) != false,
           li["__tilesetRelPath"]?.try(&.as_s?), li["__tilesetDefUid"]?.try(&.as_i?),
           grid_tiles, auto_tiles, int_grid, entities,
-          int_values[li["layerDefUid"]?.try(&.as_i)]? || {} of Int32 => IntGridValue)
+          di.try(&.int_grid_values) || {} of Int32 => IntGridValue,
+          di.try(&.parallax_x) || 0.0, di.try(&.parallax_y) || 0.0, di.try(&.parallax_scaling) || false)
       end
     end
   end

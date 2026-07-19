@@ -25,13 +25,15 @@ See [flock-tilemap](../flock-tilemap) for the Tiled/TMX equivalent.
 - **Entities:** grid + pixel position, size, pivot, tags, editor tile thumbnail (else a
   colored box from the entity's smart/def color), and **rich typed fields** — Int/Float/Bool/
   String/Color/Enum/**Point**/**EntityRef**/**Array**. A hook turns them into game entities.
+- **Parallax:** layers with `parallaxFactorX/Y` scroll relative to the camera
+  (`apply_parallax`, run automatically by `install`).
 - **Culling:** render only named levels (`only:`) — e.g. a level + its neighbours — and/or a
   world-space `bounds` rectangle.
 
-Not covered: layer **parallax** factors (parsed on the def but not auto-applied — needs a
-per-frame camera system), `tileRenderMode` variants beyond stretch (nine-slice, cover/fit),
-re-running auto-layer *rules* (the resulting `autoLayerTiles` render correctly regardless),
-and the `toc` index (`spawn_entities` already iterates all entities).
+Not covered: `parallaxScaling` (the depth-zoom variant of parallax; the offset is applied),
+`tileRenderMode` variants beyond stretch (nine-slice, cover/fit), re-running auto-layer
+*rules* (the resulting `autoLayerTiles` render correctly regardless), and the `toc` index
+(`spawn_entities` already iterates all entities).
 
 ## Usage
 
@@ -91,6 +93,7 @@ crystal run examples/ldtk_entity_box_test.cr # tile-less entity -> colored box
 crystal run examples/ldtk_intgrid_test.cr    # IntGrid overlay + each_int_cell
 crystal run examples/ldtk_bg_test.cr         # level background image
 crystal run examples/ldtk_cull_test.cr       # only / bounds culling
+crystal run examples/ldtk_parallax_test.cr   # parallax layers
 crystal run examples/ldtk_coords_test.cr     # coordinate helpers
 WGPU_FRAMES=5 crystal run examples/show_ldtk.cr   # headless smoke
 ```
