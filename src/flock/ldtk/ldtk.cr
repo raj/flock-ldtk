@@ -145,9 +145,53 @@ module Flock
       getter padding : Int32
       getter c_wid : Int32
       getter c_hei : Int32
+      # Per-tile enum tags (tile id -> the enum value ids tagged on it) and custom data
+      # (tile id -> string). Drive gameplay from the tileset, e.g. "which tiles are solid".
+      getter tile_tags : Hash(Int32, Array(String))
+      getter custom_data : Hash(Int32, String)
 
       def initialize(@uid, @identifier, @rel_path, @px_wid, @px_hei, @tile_grid_size,
-                     @spacing, @padding, @c_wid, @c_hei)
+                     @spacing, @padding, @c_wid, @c_hei,
+                     @tile_tags = {} of Int32 => Array(String),
+                     @custom_data = {} of Int32 => String)
+      end
+
+      # The enum-tag value ids on a tile (empty if none).
+      def tags(tile_id : Int32) : Array(String)
+        @tile_tags[tile_id]? || [] of String
+      end
+
+      def tagged?(tile_id : Int32, tag : String) : Bool
+        @tile_tags[tile_id]?.try(&.includes?(tag)) || false
+      end
+
+      def data(tile_id : Int32) : String?
+        @custom_data[tile_id]?
+      end
+    end
+
+    # One value of an enum definition: its id, editor color, and optional icon tile.
+    struct EnumValue
+      getter id : String
+      getter color : String
+      getter tile_id : Int32?
+
+      def initialize(@id, @color, @tile_id)
+      end
+    end
+
+    # An enum definition (`defs.enums`): its values and the tileset its icons come from.
+    class EnumDef
+      getter identifier : String
+      getter uid : Int32
+      getter icon_tileset_uid : Int32?
+      getter values : Array(EnumValue)
+
+      def initialize(@identifier, @uid, @icon_tileset_uid, @values)
+      end
+
+      def value(id : String) : EnumValue?
+        @values.find { |v| v.id == id }
       end
     end
 
@@ -266,15 +310,20 @@ module Flock
       getter default_grid_size : Int32
       getter bg_color : String
       getter tilesets : Hash(Int32, TilesetDef)
+      getter enums : Hash(String, EnumDef)
       getter levels : Array(Level)
       getter dir : String
       getter external_levels : Bool
 
-      def initialize(@default_grid_size, @bg_color, @tilesets, @levels, @dir, @external_levels)
+      def initialize(@default_grid_size, @bg_color, @tilesets, @enums, @levels, @dir, @external_levels)
       end
 
       def tileset(uid : Int32) : TilesetDef?
         @tilesets[uid]?
+      end
+
+      def enum(identifier : String) : EnumDef?
+        @enums[identifier]?
       end
 
       def level(identifier : String) : Level?
@@ -292,11 +341,30 @@ module Flock
         tilesets = {} of Int32 => TilesetDef
         (defs["tilesets"]?.try(&.as_a) || [] of JSON::Any).each do |t|
           next unless t["relPath"]?.try(&.as_s?) # embedded-atlas tilesets have no relPath
+          tile_tags = {} of Int32 => Array(String)
+          (t["enumTags"]?.try(&.as_a) || [] of JSON::Any).each do |et|
+            val = et["enumValueId"].as_s
+            et["tileIds"].as_a.each { |tid| (tile_tags[tid.as_i] ||= [] of String) << val }
+          end
+          custom = {} of Int32 => String
+          (t["customData"]?.try(&.as_a) || [] of JSON::Any).each do |cd|
+            custom[cd["tileId"].as_i] = cd["data"].as_s
+          end
           tilesets[t["uid"].as_i] = TilesetDef.new(
             t["uid"].as_i, t["identifier"].as_s, t["relPath"].as_s,
             t["pxWid"].as_i, t["pxHei"].as_i, t["tileGridSize"].as_i,
             t["spacing"]?.try(&.as_i) || 0, t["padding"]?.try(&.as_i) || 0,
-            t["__cWid"]?.try(&.as_i) || 0, t["__cHei"]?.try(&.as_i) || 0)
+            t["__cWid"]?.try(&.as_i) || 0, t["__cHei"]?.try(&.as_i) || 0, tile_tags, custom)
+        end
+
+        enums = {} of String => EnumDef
+        (defs["enums"]?.try(&.as_a) || [] of JSON::Any).each do |en|
+          values = (en["values"]?.try(&.as_a) || [] of JSON::Any).map do |v|
+            EnumValue.new(v["id"].as_s, v["color"]?.try(&.as_i?).try { |c| "#%06X" % (c & 0xFFFFFF) } || "#FFFFFF",
+              v["tileId"]?.try(&.as_i?) || v.dig?("tileRect", "tileId").try(&.as_i?))
+          end
+          enums[en["identifier"].as_s] = EnumDef.new(
+            en["identifier"].as_s, en["uid"].as_i, en["iconTilesetUid"]?.try(&.as_i?), values)
         end
 
         # Layer defs give IntGrid value colors (the layer instances don't repeat them).
@@ -319,7 +387,7 @@ module Flock
         Project.new(
           doc["defaultGridSize"]?.try(&.as_i) || 16,
           doc["bgColor"]?.try(&.as_s?) || "#000000",
-          tilesets, levels, dir, external)
+          tilesets, enums, levels, dir, external)
       end
 
       private def self.parse_level(lv : JSON::Any, int_values : Hash(Int32, Hash(Int32, IntGridValue)),

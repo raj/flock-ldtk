@@ -135,6 +135,35 @@ describe Flock::Ldtk::Project do
     f.ints("path").should eq([1, 2, 3])
   end
 
+  it "parses enum definitions and tileset enum-tags + custom data" do
+    json = <<-JSON
+    { "jsonVersion": "1.5.3", "defaultGridSize": 16, "bgColor": "#000000", "externalLevels": false,
+      "defs": {
+        "tilesets": [ { "uid": 1, "identifier": "S", "relPath": "s.png", "pxWid": 32, "pxHei": 32, "tileGridSize": 16,
+          "enumTags": [ { "enumValueId": "Solid", "tileIds": [0, 3] }, { "enumValueId": "Water", "tileIds": [1] } ],
+          "customData": [ { "tileId": 3, "data": "damage=5" } ] } ],
+        "layers": [], "entities": [],
+        "enums": [ { "identifier": "TileKind", "uid": 7, "iconTilesetUid": 1,
+          "values": [ { "id": "Solid", "color": 16711680, "tileId": 0 }, { "id": "Water", "color": 255 } ] } ]
+      },
+      "levels": []
+    }
+    JSON
+    p = Flock::Ldtk::Project.parse(json)
+    en = p.enum("TileKind").not_nil!
+    en.values.map(&.id).should eq(["Solid", "Water"])
+    en.value("Solid").not_nil!.color.should eq("#FF0000")
+    en.value("Solid").not_nil!.tile_id.should eq(0)
+
+    ts = p.tileset(1).not_nil!
+    ts.tags(0).should eq(["Solid"])
+    ts.tags(3).should eq(["Solid"])
+    ts.tagged?(1, "Water").should be_true
+    ts.tagged?(1, "Solid").should be_false
+    ts.data(3).should eq("damage=5")
+    ts.data(0).should be_nil
+  end
+
   it "loads external levels (.ldtkl) referenced by the project" do
     dir = File.tempname("flock_ldtk")
     Dir.mkdir_p(dir)
