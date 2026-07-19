@@ -11,20 +11,27 @@ See [flock-tilemap](../flock-tilemap) for the Tiled/TMX equivalent.
 
 ## Features
 
-- **Projects & worlds:** multiple levels positioned in a world; per-level background color and
-  typed custom fields; **external levels** (`.ldtkl`).
+- **Projects & worlds:** **multiple worlds** (`worlds[]`, legacy single-world too), levels
+  positioned in each, per-level background **color and image** (`bgRelPath`), **neighbours**
+  (for streaming), typed custom fields, and **external levels** (`.ldtkl`).
 - **Layers:** `Tiles`, `AutoLayer`, `IntGrid` and `Entities`, kept in LDtk's top-first order,
   with per-layer opacity, visibility and pixel offset.
-- **Tiles:** explicit placement (`px` + `src` + flip X/Y), rendered from the layer's tileset
-  (by relative image path).
+- **Tiles:** explicit placement (`px` + `src` + flip X/Y + per-tile alpha), from the layer's
+  tileset (by relative image path).
+- **Tilesets:** per-tile **enum tags** and **custom data** — the standard channel to drive
+  gameplay from tiles (e.g. which tiles are solid). **Enum defs** (values, colors, icons).
 - **IntGrid:** integer grids with per-value name + color; render as a debug/collision overlay
   or iterate the cells to build collision.
-- **Entities:** grid + pixel position, size, pivot, tags, editor tile thumbnail, and **typed
-  fields** (Int/Float/Bool/String/Color/…); a hook turns them into game entities.
+- **Entities:** grid + pixel position, size, pivot, tags, editor tile thumbnail (else a
+  colored box from the entity's smart/def color), and **rich typed fields** — Int/Float/Bool/
+  String/Color/Enum/**Point**/**EntityRef**/**Array**. A hook turns them into game entities.
+- **Culling:** render only named levels (`only:`) — e.g. a level + its neighbours — and/or a
+  world-space `bounds` rectangle.
 
-Not covered: LDtk's auto-layer *rules* (the parser reads the resulting `autoLayerTiles`, so
-auto-tiled layers render correctly — it just doesn't re-run the rules), enum definitions
-beyond field values, and level field-based world layout.
+Not covered: layer **parallax** factors (parsed on the def but not auto-applied — needs a
+per-frame camera system), `tileRenderMode` variants beyond stretch (nine-slice, cover/fit),
+re-running auto-layer *rules* (the resulting `autoLayerTiles` render correctly regardless),
+and the `toc` index (`spawn_entities` already iterates all entities).
 
 ## Usage
 
@@ -56,6 +63,14 @@ Flock::Ldtk.each_int_cell(project) do |layer, cx, cy, value, center|
   add_solid(center, layer.grid_size) if value == 1
 end
 
+# Collision from tile enum-tags (which tiles are "Solid"):
+ts = project.tileset(uid)
+solid = ts.tagged?(tile.tile_id, "Solid")
+
+# Stream a level and its neighbours only:
+here = project.level("Cave_3").not_nil!
+Flock::Ldtk.render(project, world, gpu, only: [here.identifier] + project.neighbours(here).map(&.identifier))
+
 pos = Flock::Ldtk.cell_center(level, cx, cy, 16)             # grid -> world
 lvl = Flock::Ldtk.level_at(project, mouse_world)             # which level a point is in
 # textures.each(&.release) when done (install does this for you).
@@ -72,7 +87,10 @@ crystal spec                                 # parser tests (headless)
 crystal run examples/show_ldtk.cr            # one-call install() demo (BMP tileset on disk)
 crystal run examples/ldtk_render_test.cr     # offscreen readback (tile placement)
 crystal run examples/ldtk_entity_test.cr     # entity thumbnail + spawn_entities
+crystal run examples/ldtk_entity_box_test.cr # tile-less entity -> colored box
 crystal run examples/ldtk_intgrid_test.cr    # IntGrid overlay + each_int_cell
+crystal run examples/ldtk_bg_test.cr         # level background image
+crystal run examples/ldtk_cull_test.cr       # only / bounds culling
 crystal run examples/ldtk_coords_test.cr     # coordinate helpers
 WGPU_FRAMES=5 crystal run examples/show_ldtk.cr   # headless smoke
 ```

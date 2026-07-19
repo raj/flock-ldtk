@@ -7,10 +7,10 @@ authors:
 
 description: |
   Parse LDtk (Level Designer Toolkit) projects and render them with the Flock ECS engine.
-  Multi-level worlds; Tiles / AutoLayer / IntGrid / Entities layers; tilesets by relative
-  image path; typed entity + level fields; flip flags; external levels (.ldtkl). The parser
-  is pure Crystal and runs headless; rendering turns tiles into Flock::Sprites and bridges
-  entities to game entities.
+  Multi-worlds; Tiles / AutoLayer / IntGrid / Entities layers; tilesets with per-tile enum
+  tags + custom data; enum defs; rich typed fields (point/color/enum/entityref/arrays);
+  entity defs + smart colors; level background images + neighbours; external levels (.ldtkl);
+  level/bounds culling. Pure-Crystal parser (headless); rendering + gameplay hooks over Flock.
 
 crystal: ">= 1.16.0"
 
