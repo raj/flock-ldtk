@@ -100,23 +100,29 @@ module Flock
           z += 1
           next unless layer.visible
 
-          # Entities layer: draw the editor thumbnail (__tile) of any entity that has one.
+          # Entities layer: draw each entity's editor thumbnail (__tile), else a colored box.
           if layer.type == "Entities"
             layer.entities.each do |ent|
-              tl = ent.tile || next
-              tuid, tx, ty, tw, th = tl
-              etex = tex_by_uid[tuid]? || next
-              ets = project.tileset(tuid) || next
-              epw = ets.px_wid.to_f32
-              eph = ets.px_hei.to_f32
               ew = ent.width.to_f32
               eh = ent.height.to_f32
               # px is the pivot anchor; the top-left steps back by pivot * size.
               tlx = level.world_x + layer.offset_x + ent.px_x - ent.pivot_x.to_f32 * ew
               tly = level.world_y + layer.offset_y + ent.px_y - ent.pivot_y.to_f32 * eh
-              spawn_sprite(world, etex, origin.x + tlx + ew / 2.0f32, origin.y - (tly + eh / 2.0f32),
-                ew, eh, zbase, Flock::Color.new(1.0, 1.0, 1.0, layer.opacity),
-                tx / epw, ty / eph, tw / epw, th / eph)
+              cx = origin.x + tlx + ew / 2.0f32
+              cy = origin.y - (tly + eh / 2.0f32)
+
+              if (tl = ent.tile) && (etex = tex_by_uid[tl[0]]?) && (ets = project.tileset(tl[0]))
+                _tuid, tx, ty, tw, th = tl
+                epw = ets.px_wid.to_f32
+                eph = ets.px_hei.to_f32
+                spawn_sprite(world, etex, cx, cy, ew, eh, zbase,
+                  Flock::Color.new(1.0, 1.0, 1.0, layer.opacity),
+                  tx / epw, ty / eph, tw / epw, th / eph)
+              else
+                # No tile: draw the entity's resolved color as a translucent box, like the editor.
+                hex = ent.smart_color || project.entity_def(ent.identifier).try(&.color) || "#808080"
+                spawn_quad(world, cx, cy, ew, eh, zbase, parse_color(hex, layer.opacity * 0.85))
+              end
             end
             next
           end

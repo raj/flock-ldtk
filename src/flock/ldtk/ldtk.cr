@@ -223,9 +223,11 @@ module Flock
       getter fields : Fields
       # {tilesetUid, x, y, w, h} in the tileset image, or nil.
       getter tile : Tuple(Int32, Int32, Int32, Int32, Int32)?
+      # LDtk's resolved display color ("#rrggbb"), used to draw tile-less entities.
+      getter smart_color : String?
 
       def initialize(@identifier, @iid, @grid_x, @grid_y, @px_x, @px_y, @width, @height,
-                     @pivot_x, @pivot_y, @tags, @fields, @tile)
+                     @pivot_x, @pivot_y, @tags, @fields, @tile, @smart_color = nil)
       end
 
       def self.parse(j : JSON::Any) : EntityInstance
@@ -242,7 +244,25 @@ module Flock
           pivot.try(&.[0].as_f) || 0.0, pivot.try(&.[1].as_f) || 0.0,
           j["__tags"]?.try(&.as_a.map(&.as_s)) || [] of String,
           Fields.parse(j["fieldInstances"]?),
-          tile)
+          tile, j["__smartColor"]?.try(&.as_s?))
+      end
+    end
+
+    # An entity definition (`defs.entities`): its default size, color, pivot, tags and how its
+    # tile is rendered within the entity's bounds.
+    class EntityDef
+      getter uid : Int32
+      getter identifier : String
+      getter width : Int32
+      getter height : Int32
+      getter color : String # "#rrggbb"
+      getter tile_render_mode : String
+      getter pivot_x : Float64
+      getter pivot_y : Float64
+      getter tags : Array(String)
+
+      def initialize(@uid, @identifier, @width, @height, @color, @tile_render_mode,
+                     @pivot_x, @pivot_y, @tags)
       end
     end
 
@@ -325,14 +345,15 @@ module Flock
       getter bg_color : String
       getter tilesets : Hash(Int32, TilesetDef)
       getter enums : Hash(String, EnumDef)
+      getter entity_defs : Hash(String, EntityDef)
       getter worlds : Array(World)
       # All levels across every world, flattened (draw/parse order).
       getter levels : Array(Level)
       getter dir : String
       getter external_levels : Bool
 
-      def initialize(@default_grid_size, @bg_color, @tilesets, @enums, @worlds, @levels,
-                     @dir, @external_levels)
+      def initialize(@default_grid_size, @bg_color, @tilesets, @enums, @entity_defs, @worlds,
+                     @levels, @dir, @external_levels)
       end
 
       def tileset(uid : Int32) : TilesetDef?
@@ -341,6 +362,10 @@ module Flock
 
       def enum(identifier : String) : EnumDef?
         @enums[identifier]?
+      end
+
+      def entity_def(identifier : String) : EntityDef?
+        @entity_defs[identifier]?
       end
 
       def level(identifier : String) : Level?
@@ -384,6 +409,17 @@ module Flock
             en["identifier"].as_s, en["uid"].as_i, en["iconTilesetUid"]?.try(&.as_i?), values)
         end
 
+        entity_defs = {} of String => EntityDef
+        (defs["entities"]?.try(&.as_a) || [] of JSON::Any).each do |ed|
+          color = ed["color"]?.try(&.as_i?).try { |c| "#%06X" % (c & 0xFFFFFF) } || "#FFFFFF"
+          entity_defs[ed["identifier"].as_s] = EntityDef.new(
+            ed["uid"].as_i, ed["identifier"].as_s, ed["width"]?.try(&.as_i?) || 16,
+            ed["height"]?.try(&.as_i?) || 16, color,
+            ed["tileRenderMode"]?.try(&.as_s?) || "FitInside",
+            ed["pivotX"]?.try(&.as_f?) || 0.0, ed["pivotY"]?.try(&.as_f?) || 0.0,
+            ed["tags"]?.try(&.as_a.map(&.as_s)) || [] of String)
+        end
+
         # Layer defs give IntGrid value colors (the layer instances don't repeat them).
         int_values = {} of Int32 => Hash(Int32, IntGridValue)
         (defs["layers"]?.try(&.as_a) || [] of JSON::Any).each do |ld|
@@ -418,7 +454,7 @@ module Flock
         Project.new(
           doc["defaultGridSize"]?.try(&.as_i) || 16,
           doc["bgColor"]?.try(&.as_s?) || "#000000",
-          tilesets, enums, worlds, levels, dir, external)
+          tilesets, enums, entity_defs, worlds, levels, dir, external)
       end
 
       private def self.parse_levels(arr : JSON::Any?, int_values : Hash(Int32, Hash(Int32, IntGridValue)),
