@@ -95,6 +95,30 @@ module Flock
       # the top layer the highest z (drawn last). Levels keep stacking as the counter grows.
       z = 0
       project.levels.each do |level|
+        # Level background image, below the level's layers.
+        if bgrel = level.bg_rel_path
+          bgtex = Flock::Texture.load(gpu, File.join(project.dir, bgrel),
+            Flock::SamplerFilter::Linear, Flock::SamplerWrap::Clamp, mipmaps: false)
+          owned << bgtex
+          iw = bgtex.width.to_f32
+          ih = bgtex.height.to_f32
+          if bp = level.bg_pos
+            dw = (bp.crop_w * bp.scale_x).to_f32
+            dh = (bp.crop_h * bp.scale_y).to_f32
+            tlx = level.world_x + bp.top_left_x
+            tly = level.world_y + bp.top_left_y
+            spawn_sprite(world, bgtex, origin.x + tlx + dw / 2.0f32, origin.y - (tly + dh / 2.0f32),
+              dw, dh, z.to_f32, Flock::Color.new(1.0, 1.0, 1.0, 1.0),
+              bp.crop_x / iw, bp.crop_y / ih, bp.crop_w / iw, bp.crop_h / ih)
+          else
+            spawn_sprite(world, bgtex,
+              origin.x + level.world_x + level.px_wid / 2.0f32, origin.y - (level.world_y + level.px_hei / 2.0f32),
+              level.px_wid.to_f32, level.px_hei.to_f32, z.to_f32, Flock::Color.new(1.0, 1.0, 1.0, 1.0),
+              0.0f32, 0.0f32, 1.0f32, 1.0f32)
+          end
+          z += 1
+        end
+
         level.layers.reverse_each do |layer|
           zbase = z.to_f32
           z += 1

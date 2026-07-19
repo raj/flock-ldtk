@@ -303,6 +303,22 @@ module Flock
       end
     end
 
+    # How a level's background image is placed (`__bgPos`): its top-left in level pixels, its
+    # scale, and the source crop rectangle (x, y, w, h) of the image actually shown.
+    struct BgPos
+      getter top_left_x : Int32
+      getter top_left_y : Int32
+      getter scale_x : Float64
+      getter scale_y : Float64
+      getter crop_x : Int32
+      getter crop_y : Int32
+      getter crop_w : Int32
+      getter crop_h : Int32
+
+      def initialize(@top_left_x, @top_left_y, @scale_x, @scale_y, @crop_x, @crop_y, @crop_w, @crop_h)
+      end
+    end
+
     # A level: its world position/size, background color, custom fields and layer instances
     # (top-first). When `layers` is empty and `external_rel_path` is set, the level's contents
     # live in a separate .ldtkl file (loaded by `Project.load`).
@@ -318,9 +334,13 @@ module Flock
       getter fields : Fields
       getter layers : Array(LayerInstance)
       getter external_rel_path : String?
+      # Optional background image (relative path + placement).
+      getter bg_rel_path : String?
+      getter bg_pos : BgPos?
 
       def initialize(@identifier, @iid, @uid, @world_x, @world_y, @px_wid, @px_hei,
-                     @bg_color, @fields, @layers, @external_rel_path)
+                     @bg_color, @fields, @layers, @external_rel_path,
+                     @bg_rel_path = nil, @bg_pos = nil)
       end
     end
 
@@ -475,12 +495,21 @@ module Flock
           parse_layer(li, int_values)
         end
 
+        bg_pos =
+          if bp = lv["__bgPos"]?.try(&.as_h?)
+            tl = bp["topLeftPx"].as_a
+            sc = bp["scale"].as_a
+            cr = bp["cropRect"].as_a
+            BgPos.new(tl[0].as_i, tl[1].as_i, sc[0].as_f, sc[1].as_f,
+              cr[0].as_f.to_i, cr[1].as_f.to_i, cr[2].as_f.to_i, cr[3].as_f.to_i)
+          end
+
         Level.new(
           lv["identifier"].as_s, lv["iid"]?.try(&.as_s) || "", lv["uid"].as_i,
           lv["worldX"]?.try(&.as_i) || 0, lv["worldY"]?.try(&.as_i) || 0,
           lv["pxWid"].as_i, lv["pxHei"].as_i,
           lv["__bgColor"]?.try(&.as_s?), Fields.parse(lv["fieldInstances"]?),
-          layers, ext_path)
+          layers, ext_path, lv["bgRelPath"]?.try(&.as_s?), bg_pos)
       end
 
       private def self.parse_layer(li : JSON::Any, int_values : Hash(Int32, Hash(Int32, IntGridValue))) : LayerInstance
