@@ -337,10 +337,13 @@ module Flock
       # Optional background image (relative path + placement).
       getter bg_rel_path : String?
       getter bg_pos : BgPos?
+      # Adjacent levels: {neighbour level iid, direction ("n"/"s"/"e"/"w"/"<"/">"...)}.
+      getter neighbours : Array(Tuple(String, String))
 
       def initialize(@identifier, @iid, @uid, @world_x, @world_y, @px_wid, @px_hei,
                      @bg_color, @fields, @layers, @external_rel_path,
-                     @bg_rel_path = nil, @bg_pos = nil)
+                     @bg_rel_path = nil, @bg_pos = nil,
+                     @neighbours = [] of Tuple(String, String))
       end
     end
 
@@ -390,6 +393,16 @@ module Flock
 
       def level(identifier : String) : Level?
         @levels.find { |l| l.identifier == identifier }
+      end
+
+      def level_by_iid(iid : String) : Level?
+        @levels.find { |l| l.iid == iid }
+      end
+
+      # The levels adjacent to `level` (resolved from its `__neighbours`) — feed their
+      # identifiers to `render(..., only: ...)` to stream a level and its surroundings.
+      def neighbours(level : Level) : Array(Level)
+        level.neighbours.compact_map { |(iid, _dir)| level_by_iid(iid) }
       end
 
       def self.load(path : String) : Project
@@ -504,12 +517,17 @@ module Flock
               cr[0].as_f.to_i, cr[1].as_f.to_i, cr[2].as_f.to_i, cr[3].as_f.to_i)
           end
 
+        neighbours = (lv["__neighbours"]?.try(&.as_a) || [] of JSON::Any).compact_map do |n|
+          iid = n["levelIid"]?.try(&.as_s?)
+          iid ? {iid, n["dir"]?.try(&.as_s?) || ""} : nil
+        end
+
         Level.new(
           lv["identifier"].as_s, lv["iid"]?.try(&.as_s) || "", lv["uid"].as_i,
           lv["worldX"]?.try(&.as_i) || 0, lv["worldY"]?.try(&.as_i) || 0,
           lv["pxWid"].as_i, lv["pxHei"].as_i,
           lv["__bgColor"]?.try(&.as_s?), Fields.parse(lv["fieldInstances"]?),
-          layers, ext_path, lv["bgRelPath"]?.try(&.as_s?), bg_pos)
+          layers, ext_path, lv["bgRelPath"]?.try(&.as_s?), bg_pos, neighbours)
       end
 
       private def self.parse_layer(li : JSON::Any, int_values : Hash(Int32, Hash(Int32, IntGridValue))) : LayerInstance

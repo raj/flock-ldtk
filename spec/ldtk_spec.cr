@@ -184,6 +184,25 @@ describe Flock::Ldtk::Project do
     p.levels.map(&.identifier).should eq(["A", "B"]) # flattened across worlds
   end
 
+  it "parses level neighbours and resolves them" do
+    json = <<-JSON
+    { "jsonVersion": "1.5.3", "defaultGridSize": 16, "bgColor": "#000000", "externalLevels": false,
+      "defs": { "tilesets": [], "layers": [], "entities": [], "enums": [] },
+      "levels": [
+        { "identifier": "A", "iid": "a", "uid": 0, "worldX": 0, "worldY": 0, "pxWid": 16, "pxHei": 16, "fieldInstances": [], "layerInstances": [],
+          "__neighbours": [ { "levelIid": "b", "dir": "e" } ] },
+        { "identifier": "B", "iid": "b", "uid": 1, "worldX": 16, "worldY": 0, "pxWid": 16, "pxHei": 16, "fieldInstances": [], "layerInstances": [],
+          "__neighbours": [ { "levelIid": "a", "dir": "w" } ] }
+      ]
+    }
+    JSON
+    p = Flock::Ldtk::Project.parse(json)
+    a = p.level("A").not_nil!
+    a.neighbours.should eq([{"b", "e"}])
+    p.neighbours(a).map(&.identifier).should eq(["B"])
+    p.level_by_iid("b").not_nil!.identifier.should eq("B")
+  end
+
   it "loads external levels (.ldtkl) referenced by the project" do
     dir = File.tempname("flock_ldtk")
     Dir.mkdir_p(dir)
