@@ -51,6 +51,46 @@ module Flock
         @values[name]?.try(&.as_s?) || default
       end
 
+      # A Color field ("#rrggbb").
+      def color(name : String, default : String = "#000000") : String
+        @values[name]?.try(&.as_s?) || default
+      end
+
+      # An Enum field's value id (nil if unset).
+      def enum(name : String) : String?
+        @values[name]?.try(&.as_s?)
+      end
+
+      # A Point field as grid coordinates {cx, cy}.
+      def point(name : String) : {Int32, Int32}?
+        return nil unless (o = @values[name]?.try(&.as_h?))
+        cx = o["cx"]?.try(&.as_i?)
+        cy = o["cy"]?.try(&.as_i?)
+        (cx && cy) ? {cx, cy} : nil
+      end
+
+      # An EntityRef field: the referenced entity's iid (resolve with Project#entity).
+      def entity_ref(name : String) : String?
+        @values[name]?.try(&.as_h?).try(&.["entityIid"]?).try(&.as_s?)
+      end
+
+      # An Array<...> field, raw. Use `ints`/`floats`/`strings` for typed elements.
+      def array(name : String) : Array(JSON::Any)
+        @values[name]?.try(&.as_a?) || [] of JSON::Any
+      end
+
+      def ints(name : String) : Array(Int32)
+        array(name).compact_map(&.as_i?)
+      end
+
+      def floats(name : String) : Array(Float64)
+        array(name).compact_map(&.as_f?)
+      end
+
+      def strings(name : String) : Array(String)
+        array(name).compact_map(&.as_s?)
+      end
+
       def self.parse(arr : JSON::Any?) : Fields
         values = {} of String => JSON::Any
         types = {} of String => String

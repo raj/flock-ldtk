@@ -110,6 +110,31 @@ describe Flock::Ldtk::Project do
     lvl.layers.map(&.identifier).should eq(["Entities", "Collisions", "Tiles"])
   end
 
+  it "reads rich entity field types (point / color / enum / entityref / arrays)" do
+    json = <<-JSON
+    { "jsonVersion": "1.5.3", "defaultGridSize": 16, "bgColor": "#000000", "externalLevels": false,
+      "defs": { "tilesets": [], "layers": [ { "uid": 1, "identifier": "E", "type": "Entities" } ], "entities": [], "enums": [] },
+      "levels": [ { "identifier": "L", "iid": "l", "uid": 0, "worldX": 0, "worldY": 0, "pxWid": 16, "pxHei": 16, "fieldInstances": [],
+        "layerInstances": [ { "__identifier": "E", "__type": "Entities", "__cWid": 1, "__cHei": 1, "__gridSize": 16,
+          "layerDefUid": 1, "pxTotalOffsetX": 0, "pxTotalOffsetY": 0, "__opacity": 1, "visible": true,
+          "gridTiles": [], "autoLayerTiles": [], "intGridCsv": [],
+          "entityInstances": [ { "__identifier": "X", "iid": "x", "__grid": [0,0], "px": [0,0], "width": 16, "height": 16,
+            "__pivot": [0,0], "__tags": [], "fieldInstances": [
+              { "__identifier": "spot", "__type": "Point", "__value": { "cx": 3, "cy": 4 } },
+              { "__identifier": "tint", "__type": "Color", "__value": "#FF8800" },
+              { "__identifier": "kind", "__type": "LocalEnum.Mob", "__value": "Slime" },
+              { "__identifier": "target", "__type": "EntityRef", "__value": { "entityIid": "other-iid" } },
+              { "__identifier": "path", "__type": "Array<Int>", "__value": [1, 2, 3] }
+            ] } ] } ] } ] }
+    JSON
+    f = Flock::Ldtk::Project.parse(json).levels.first.layers.first.entities.first.fields
+    f.point("spot").should eq({3, 4})
+    f.color("tint").should eq("#FF8800")
+    f.enum("kind").should eq("Slime")
+    f.entity_ref("target").should eq("other-iid")
+    f.ints("path").should eq([1, 2, 3])
+  end
+
   it "loads external levels (.ldtkl) referenced by the project" do
     dir = File.tempname("flock_ldtk")
     Dir.mkdir_p(dir)
