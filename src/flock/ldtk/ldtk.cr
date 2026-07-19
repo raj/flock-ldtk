@@ -261,9 +261,11 @@ module Flock
       getter pivot_x : Float64
       getter pivot_y : Float64
       getter tags : Array(String)
+      # For tile_render_mode "NineSlice": [top, right, bottom, left] border widths (pixels).
+      getter nine_slice_borders : Array(Int32)
 
       def initialize(@uid, @identifier, @width, @height, @color, @tile_render_mode,
-                     @pivot_x, @pivot_y, @tags)
+                     @pivot_x, @pivot_y, @tags, @nine_slice_borders = [] of Int32)
       end
     end
 
@@ -469,7 +471,8 @@ module Flock
             ed["height"]?.try(&.as_i?) || 16, color,
             ed["tileRenderMode"]?.try(&.as_s?) || "FitInside",
             ed["pivotX"]?.try(&.as_f?) || 0.0, ed["pivotY"]?.try(&.as_f?) || 0.0,
-            ed["tags"]?.try(&.as_a.map(&.as_s)) || [] of String)
+            ed["tags"]?.try(&.as_a.map(&.as_s)) || [] of String,
+            ed["nineSliceBorders"]?.try(&.as_a.map(&.as_i)) || [] of Int32)
         end
 
         # Layer defs give IntGrid value colors and parallax settings (the instances don't).

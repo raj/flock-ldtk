@@ -177,6 +177,13 @@ module Flock
                 _tuid, tx, ty, tw, th = tl
                 epw = ets.px_wid.to_f32
                 eph = ets.px_hei.to_f32
+                edef = project.entity_def(ent.identifier)
+                if edef && edef.tile_render_mode == "NineSlice" && edef.nine_slice_borders.size == 4
+                  render_nine_slice(world, etex, epw, eph, tx.to_f32, ty.to_f32, tw.to_f32, th.to_f32,
+                    edef.nine_slice_borders, origin.x + tlx, origin.y - tly, ew, eh, zbase,
+                    Flock::Color.new(1.0, 1.0, 1.0, layer.opacity), layer.parallax_x, layer.parallax_y)
+                  next # 9 pieces spawned (parallax handled per piece)
+                end
                 e = spawn_sprite(world, etex, cx, cy, ew, eh, zbase,
                   Flock::Color.new(1.0, 1.0, 1.0, layer.opacity),
                   tx / epw, ty / eph, tw / epw, th / eph)
@@ -307,6 +314,40 @@ module Flock
       world.add(e, Flock::Transform2D.new(Flock::Vec2.new(cx, cy)))
       world.add(e, Flock::Sprite.new(Flock::Vec2.new(w, h), color, z: z))
       e
+    end
+
+    # Draws an entity tile as a 9-slice: corners keep their size, edges stretch along one axis,
+    # the center stretches both — so a resized entity (panel/box) keeps crisp borders.
+    # `wtlx`/`wtly` are the entity's top-left in Flock world space (Y-up); borders = [t,r,b,l].
+    private def render_nine_slice(world : Flock::World, tex : Flock::Texture,
+                                  pw : Float32, ph : Float32, tx : Float32, ty : Float32,
+                                  tw : Float32, th : Float32, borders : Array(Int32),
+                                  wtlx : Float32, wtly : Float32, ew : Float32, eh : Float32,
+                                  z : Float32, color : Flock::Color, fx : Float64, fy : Float64) : Nil
+      t = borders[0].to_f32
+      r = borders[1].to_f32
+      b = borders[2].to_f32
+      l = borders[3].to_f32
+      sxs = {0.0f32, l, tw - r}          # source column left edges (tile-local)
+      sws = {l, tw - l - r, r}           # source column widths
+      sys = {0.0f32, t, th - b}          # source row top edges
+      shs = {t, th - t - b, b}           # source row heights
+      dxs = {0.0f32, l, ew - r}          # dest column left edges (entity-local)
+      dws = {l, ew - l - r, r}           # dest column widths
+      dys = {0.0f32, t, eh - b}          # dest row top edges
+      dhs = {t, eh - t - b, b}           # dest row heights
+
+      3.times do |i|
+        3.times do |j|
+          sw = sws[i]; sh = shs[j]; dw = dws[i]; dh = dhs[j]
+          next if sw <= 0.0f32 || sh <= 0.0f32 || dw <= 0.0f32 || dh <= 0.0f32
+          cx = wtlx + dxs[i] + dw / 2.0f32
+          cy = wtly - (dys[j] + dh / 2.0f32)
+          e = spawn_sprite(world, tex, cx, cy, dw, dh, z, color,
+            (tx + sxs[i]) / pw, (ty + sys[j]) / ph, sw / pw, sh / ph)
+          maybe_parallax(world, e, cx, cy, fx, fy)
+        end
+      end
     end
 
     # Attaches a Parallax component to a just-spawned sprite if its layer has parallax factors.
