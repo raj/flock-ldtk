@@ -22,17 +22,17 @@ See [flock-tilemap](../flock-tilemap) for the Tiled/TMX equivalent.
   gameplay from tiles (e.g. which tiles are solid). **Enum defs** (values, colors, icons).
 - **IntGrid:** integer grids with per-value name + color; render as a debug/collision overlay
   or iterate the cells to build collision.
-- **Entities:** grid + pixel position, size, pivot, tags, editor tile thumbnail (stretched or
-  **9-sliced** per `tileRenderMode`, else a colored box from the entity's smart/def color),
-  and **rich typed fields** — Int/Float/Bool/String/Color/Enum/**Point**/**EntityRef**/
-  **Array**. A hook turns them into game entities.
+- **Entities:** grid + pixel position, size, pivot, tags, editor tile thumbnail rendered per
+  `tileRenderMode` (**Stretch / FitInside / Cover / Repeat / FullSizeCropped /
+  FullSizeUncropped / NineSlice**, else a colored box from the entity's smart/def color), and
+  **rich typed fields** — Int/Float/Bool/String/Color/Enum/**Point**/**EntityRef**/**Array**.
+  A hook turns them into game entities.
 - **Parallax:** layers with `parallaxFactorX/Y` scroll relative to the camera
   (`apply_parallax`, run automatically by `install`).
 - **Culling:** render only named levels (`only:`) — e.g. a level + its neighbours — and/or a
   world-space `bounds` rectangle.
 
 Not covered: `parallaxScaling` (the depth-zoom variant of parallax; the offset is applied),
-the `Cover`/`FitInside`/`Repeat` `tileRenderMode` variants (Stretch and NineSlice are done),
 re-running auto-layer *rules* (the resulting `autoLayerTiles` render correctly regardless),
 and the `toc` index (`spawn_entities` already iterates all entities).
 
@@ -96,6 +96,7 @@ crystal run examples/ldtk_bg_test.cr         # level background image
 crystal run examples/ldtk_cull_test.cr       # only / bounds culling
 crystal run examples/ldtk_parallax_test.cr   # parallax layers
 crystal run examples/ldtk_nineslice_test.cr  # nine-slice entity render mode
+crystal run examples/ldtk_rendermode_test.cr # entity tileRenderMode variants
 crystal run examples/ldtk_coords_test.cr     # coordinate helpers
 WGPU_FRAMES=5 crystal run examples/show_ldtk.cr   # headless smoke
 ```

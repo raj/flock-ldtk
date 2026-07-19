@@ -175,24 +175,18 @@ module Flock
 
               if (tl = ent.tile) && (etex = tex_by_uid[tl[0]]?) && (ets = project.tileset(tl[0]))
                 _tuid, tx, ty, tw, th = tl
-                epw = ets.px_wid.to_f32
-                eph = ets.px_hei.to_f32
                 edef = project.entity_def(ent.identifier)
-                if edef && edef.tile_render_mode == "NineSlice" && edef.nine_slice_borders.size == 4
-                  render_nine_slice(world, etex, epw, eph, tx.to_f32, ty.to_f32, tw.to_f32, th.to_f32,
-                    edef.nine_slice_borders, origin.x + tlx, origin.y - tly, ew, eh, zbase,
-                    Flock::Color.new(1.0, 1.0, 1.0, layer.opacity), layer.parallax_x, layer.parallax_y)
-                  next # 9 pieces spawned (parallax handled per piece)
-                end
-                e = spawn_sprite(world, etex, cx, cy, ew, eh, zbase,
-                  Flock::Color.new(1.0, 1.0, 1.0, layer.opacity),
-                  tx / epw, ty / eph, tw / epw, th / eph)
+                render_entity_tile(world, etex, ets.px_wid.to_f32, ets.px_hei.to_f32,
+                  tx.to_f32, ty.to_f32, tw.to_f32, th.to_f32,
+                  edef.try(&.tile_render_mode) || "Stretch", edef.try(&.nine_slice_borders) || [] of Int32,
+                  origin.x + tlx, origin.y - tly, ew, eh, zbase,
+                  Flock::Color.new(1.0, 1.0, 1.0, layer.opacity), layer.parallax_x, layer.parallax_y)
               else
                 # No tile: draw the entity's resolved color as a translucent box, like the editor.
                 hex = ent.smart_color || project.entity_def(ent.identifier).try(&.color) || "#808080"
                 e = spawn_quad(world, cx, cy, ew, eh, zbase, parse_color(hex, layer.opacity * 0.85))
+                maybe_parallax(world, e, cx, cy, layer.parallax_x, layer.parallax_y)
               end
-              maybe_parallax(world, e, cx, cy, layer.parallax_x, layer.parallax_y)
             end
             next
           end
@@ -314,6 +308,69 @@ module Flock
       world.add(e, Flock::Transform2D.new(Flock::Vec2.new(cx, cy)))
       world.add(e, Flock::Sprite.new(Flock::Vec2.new(w, h), color, z: z))
       e
+    end
+
+    # Draws an entity's tile within its bounds according to its `tileRenderMode`. `wtlx`/`wtly`
+    # are the entity's top-left in Flock world space (Y-up).
+    private def render_entity_tile(world : Flock::World, tex : Flock::Texture,
+                                   pw : Float32, ph : Float32, tx : Float32, ty : Float32,
+                                   tw : Float32, th : Float32, mode : String, borders : Array(Int32),
+                                   wtlx : Float32, wtly : Float32, ew : Float32, eh : Float32,
+                                   z : Float32, color : Flock::Color, fx : Float64, fy : Float64) : Nil
+      cxc = wtlx + ew / 2.0f32 # entity center
+      cyc = wtly - eh / 2.0f32
+      u0 = tx / pw
+      v0 = ty / ph
+      fw = tw / pw # full-tile UV size
+      fh = th / ph
+
+      case mode
+      when "NineSlice"
+        if borders.size == 4
+          render_nine_slice(world, tex, pw, ph, tx, ty, tw, th, borders, wtlx, wtly, ew, eh, z, color, fx, fy)
+        else
+          place(world, tex, cxc, cyc, ew, eh, z, color, u0, v0, fw, fh, fx, fy) # fall back to stretch
+        end
+      when "FitInside" # scale to fit, keep aspect, centered (may leave gaps)
+        s = Math.min(ew / tw, eh / th)
+        place(world, tex, cxc, cyc, tw * s, th * s, z, color, u0, v0, fw, fh, fx, fy)
+      when "Cover" # scale to cover, keep aspect, crop overflow via UV
+        s = Math.max(ew / tw, eh / th)
+        sw = ew / s
+        sh = eh / s
+        place(world, tex, cxc, cyc, ew, eh, z, color,
+          (tx + (tw - sw) / 2.0f32) / pw, (ty + (th - sh) / 2.0f32) / ph, sw / pw, sh / ph, fx, fy)
+      when "FullSizeUncropped" # native size, top-left anchored, may overflow bounds
+        place(world, tex, wtlx + tw / 2.0f32, wtly - th / 2.0f32, tw, th, z, color, u0, v0, fw, fh, fx, fy)
+      when "FullSizeCropped" # native size, cropped to bounds (top-left)
+        cw = Math.min(tw, ew)
+        ch = Math.min(th, eh)
+        place(world, tex, wtlx + cw / 2.0f32, wtly - ch / 2.0f32, cw, ch, z, color, u0, v0, cw / pw, ch / ph, fx, fy)
+      when "Repeat" # tile the source at native size across the bounds
+        cols = (ew / tw).ceil.to_i
+        rows = (eh / th).ceil.to_i
+        rows.times do |j|
+          cols.times do |i|
+            dx = i * tw
+            dy = j * th
+            dw = Math.min(tw, ew - dx)
+            dh = Math.min(th, eh - dy)
+            next if dw <= 0.0f32 || dh <= 0.0f32
+            place(world, tex, wtlx + dx + dw / 2.0f32, wtly - (dy + dh / 2.0f32),
+              dw, dh, z, color, u0, v0, dw / pw, dh / ph, fx, fy)
+          end
+        end
+      else # "Stretch" (and any unknown mode): fill the bounds, ignore aspect
+        place(world, tex, cxc, cyc, ew, eh, z, color, u0, v0, fw, fh, fx, fy)
+      end
+    end
+
+    # Spawns a sprite and applies the layer's parallax to it.
+    private def place(world : Flock::World, tex : Flock::Texture, cx : Float32, cy : Float32,
+                      w : Float32, h : Float32, z : Float32, color : Flock::Color,
+                      u : Float32, v : Float32, uw : Float32, uh : Float32, fx : Float64, fy : Float64) : Nil
+      e = spawn_sprite(world, tex, cx, cy, w, h, z, color, u, v, uw, uh)
+      maybe_parallax(world, e, cx, cy, fx, fy)
     end
 
     # Draws an entity tile as a 9-slice: corners keep their size, edges stretch along one axis,
