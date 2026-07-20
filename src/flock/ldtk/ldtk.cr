@@ -293,6 +293,8 @@ module Flock
       # camera). `apply_parallax` shifts the layer's sprites by factor * camera position.
       getter parallax_x : Float64
       getter parallax_y : Float64
+      # LDtk's `parallaxScaling` flag. Parsed for fidelity but currently NOT applied by the
+      # renderer, which only translates parallax layers (no distance-based scaling).
       getter parallax_scaling : Bool
 
       def initialize(@identifier, @type, @c_wid, @c_hei, @grid_size, @offset_x, @offset_y,

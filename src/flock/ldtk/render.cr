@@ -27,6 +27,8 @@ module Flock
     end
 
     # Repositions every parallax sprite for the given camera center. Call once per frame.
+    # NOTE: only parallax *translation* is applied. LDtk's `parallaxScaling` (which also scales
+    # a layer with camera distance) is parsed but currently unsupported here.
     def apply_parallax(world : Flock::World, camera : Flock::Vec2) : Nil
       world.query(Flock::Transform2D, Parallax) do |_e, tf, pa|
         p = pa.value
