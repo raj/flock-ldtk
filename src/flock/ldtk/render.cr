@@ -181,7 +181,8 @@ module Flock
                 edef = project.entity_def(ent.identifier)
                 render_entity_tile(world, etex, ets.px_wid.to_f32, ets.px_hei.to_f32,
                   tx.to_f32, ty.to_f32, tw.to_f32, th.to_f32,
-                  edef.try(&.tile_render_mode) || "Stretch", edef.try(&.nine_slice_borders) || [] of Int32,
+                  # Matches EntityDef's parsed default when no def is found.
+                  edef.try(&.tile_render_mode) || "FitInside", edef.try(&.nine_slice_borders) || [] of Int32,
                   origin.x + tlx, origin.y - tly, ew, eh, zbase,
                   Flock::Color.new(1.0, 1.0, 1.0, layer.opacity), layer.parallax_x, layer.parallax_y)
               else
