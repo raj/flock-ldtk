@@ -78,6 +78,9 @@ module Flock
     end
 
     # Flock world-space center of cell (cx, cy) at `grid_size` within `level`.
+    # LEVEL-space helper: it uses the level's world position but ignores per-layer
+    # `pxTotalOffset`, which the render paths do apply. `cell_center` and `world_to_cell` are
+    # exact inverses of each other, but not of an offset layer's actual on-screen placement.
     def cell_center(level : Level, cx : Int32, cy : Int32, grid_size : Int32,
                     origin : Flock::Vec2 = Flock::Vec2.new) : Flock::Vec2
       Flock::Vec2.new(
@@ -86,6 +89,7 @@ module Flock
     end
 
     # Inverse of `cell_center`: the cell (cx, cy) a world position falls in within `level`.
+    # Also LEVEL-space (offset-free) — see `cell_center`'s note on per-layer `pxTotalOffset`.
     def world_to_cell(level : Level, pos : Flock::Vec2, grid_size : Int32,
                       origin : Flock::Vec2 = Flock::Vec2.new) : {Int32, Int32}
       lx = pos.x - origin.x - level.world_x
