@@ -438,7 +438,10 @@ module Flock
 
         tilesets = {} of Int32 => TilesetDef
         (defs["tilesets"]?.try(&.as_a) || [] of JSON::Any).each do |t|
-          next unless t["relPath"]?.try(&.as_s?) # embedded-atlas tilesets have no relPath
+          # Embedded-atlas tilesets (LDtk's internal icons, "embedAtlas") have no `relPath` and
+          # are unsupported: their pixels are not shippable as a standalone image, so we drop
+          # them here. A layer that references such a uid renders nothing (the renderer warns).
+          next unless t["relPath"]?.try(&.as_s?)
           tile_tags = {} of Int32 => Array(String)
           (t["enumTags"]?.try(&.as_a) || [] of JSON::Any).each do |et|
             val = et["enumValueId"].as_s

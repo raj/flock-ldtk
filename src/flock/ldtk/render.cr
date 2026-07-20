@@ -10,6 +10,9 @@ module Flock
   module Ldtk
     extend self
 
+    # Tileset uids we have already warned about (missing/embedded-atlas), to warn only once each.
+    WARNED_MISSING_TILESETS = Set(Int32).new
+
     # Attached by `render` to the sprites of a parallax layer. `apply_parallax` repositions
     # them each frame to `base + factor * camera` (factor 0 = world-fixed, 1 = camera-fixed).
     struct Parallax
@@ -213,8 +216,14 @@ module Flock
           tiles = layer.tiles
           next if tiles.empty?
           uid = layer.tileset_uid || next
-          ts = project.tileset(uid) || next
-          tex = tex_by_uid[uid]? || next
+          ts = project.tileset(uid)
+          tex = tex_by_uid[uid]?
+          # A missing tileset/texture means an embedded-atlas (unsupported) tileset, or an image
+          # that failed to load. Warn once per uid rather than silently drawing nothing.
+          if ts.nil? || tex.nil?
+            warn_missing_tileset(uid)
+            next
+          end
 
           pw = ts.px_wid.to_f32
           ph = ts.px_hei.to_f32
@@ -293,6 +302,14 @@ module Flock
           end
         end
       end
+    end
+
+    # Warns (once per uid) that a rendered layer references a tileset with no loadable texture —
+    # typically an embedded-atlas tileset, which is unsupported (see `Project.parse`).
+    private def warn_missing_tileset(uid : Int32) : Nil
+      return unless WARNED_MISSING_TILESETS.add?(uid)
+      STDERR.puts("Flock::Ldtk: tileset uid #{uid} has no loadable texture " \
+                  "(embedded-atlas tilesets are unsupported); its layers render nothing")
     end
 
     # Parses an LDtk #RRGGBB color with a given alpha.
@@ -385,14 +402,14 @@ module Flock
       r = borders[1].to_f32
       b = borders[2].to_f32
       l = borders[3].to_f32
-      sxs = {0.0f32, l, tw - r}          # source column left edges (tile-local)
-      sws = {l, tw - l - r, r}           # source column widths
-      sys = {0.0f32, t, th - b}          # source row top edges
-      shs = {t, th - t - b, b}           # source row heights
-      dxs = {0.0f32, l, ew - r}          # dest column left edges (entity-local)
-      dws = {l, ew - l - r, r}           # dest column widths
-      dys = {0.0f32, t, eh - b}          # dest row top edges
-      dhs = {t, eh - t - b, b}           # dest row heights
+      sxs = {0.0f32, l, tw - r} # source column left edges (tile-local)
+      sws = {l, tw - l - r, r}  # source column widths
+      sys = {0.0f32, t, th - b} # source row top edges
+      shs = {t, th - t - b, b}  # source row heights
+      dxs = {0.0f32, l, ew - r} # dest column left edges (entity-local)
+      dws = {l, ew - l - r, r}  # dest column widths
+      dys = {0.0f32, t, eh - b} # dest row top edges
+      dhs = {t, eh - t - b, b}  # dest row heights
 
       3.times do |i|
         3.times do |j|
