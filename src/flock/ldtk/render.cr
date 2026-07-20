@@ -228,8 +228,10 @@ module Flock
           pw = ts.px_wid.to_f32
           ph = ts.px_hei.to_f32
           gs = layer.grid_size.to_f32
-          uw = gs / pw
-          uh = gs / ph
+          # The sampled source window is the TILESET's tile size (the tile's actual pixel size),
+          # not the layer cell size; only the destination sprite uses the layer grid `gs`.
+          uw = ts.tile_grid_size.to_f32 / pw
+          uh = ts.tile_grid_size.to_f32 / ph
           lop = layer.opacity
           # Absolute top-left of this layer in LDtk space (level world pos + layer offset).
           base_x = level.world_x + layer.offset_x
