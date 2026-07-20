@@ -457,12 +457,13 @@ module Flock
 
         enums = {} of String => EnumDef
         (defs["enums"]?.try(&.as_a) || [] of JSON::Any).each do |en|
+          icon_uid = en["iconTilesetUid"]?.try(&.as_i?)
           values = (en["values"]?.try(&.as_a) || [] of JSON::Any).map do |v|
             EnumValue.new(v["id"].as_s, v["color"]?.try(&.as_i?).try { |c| "#%06X" % (c & 0xFFFFFF) } || "#FFFFFF",
-              v["tileId"]?.try(&.as_i?) || v.dig?("tileRect", "tileId").try(&.as_i?))
+              enum_tile_id(v, icon_uid, tilesets))
           end
           enums[en["identifier"].as_s] = EnumDef.new(
-            en["identifier"].as_s, en["uid"].as_i, en["iconTilesetUid"]?.try(&.as_i?), values)
+            en["identifier"].as_s, en["uid"].as_i, icon_uid, values)
         end
 
         entity_defs = {} of String => EntityDef
@@ -573,6 +574,24 @@ module Flock
           grid_tiles, auto_tiles, int_grid, entities,
           di.try(&.int_grid_values) || {} of Int32 => IntGridValue,
           di.try(&.parallax_x) || 0.0, di.try(&.parallax_y) || 0.0, di.try(&.parallax_scaling) || false)
+      end
+
+      # The tile-grid cell id for an enum value's icon. Legacy projects carry a flat `tileId`;
+      # modern ones carry a `tileRect` ({tilesetUid,x,y,w,h}) with no `tileId`, so the cell is
+      # derived from the rect's pixel origin and the referenced tileset's grid. Returns nil when
+      # neither is present or the tileset is unavailable (e.g. an embedded-atlas one, dropped).
+      private def self.enum_tile_id(v : JSON::Any, icon_uid : Int32?,
+                                    tilesets : Hash(Int32, TilesetDef)) : Int32?
+        if id = v["tileId"]?.try(&.as_i?)
+          return id
+        end
+        return nil unless (tr = v["tileRect"]?.try(&.as_h?))
+        ts_uid = tr["tilesetUid"]?.try(&.as_i?) || icon_uid
+        return nil unless ts_uid && (ts = tilesets[ts_uid]?)
+        return nil unless ts.tile_grid_size > 0 && ts.c_wid > 0
+        tx = tr["x"]?.try(&.as_i?) || 0
+        ty = tr["y"]?.try(&.as_i?) || 0
+        (ty // ts.tile_grid_size) * ts.c_wid + (tx // ts.tile_grid_size)
       end
     end
   end

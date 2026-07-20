@@ -178,6 +178,27 @@ describe Flock::Ldtk::Project do
     ts.data(0).should be_nil
   end
 
+  it "derives an enum value's icon tile id from a modern tileRect" do
+    json = <<-JSON
+    { "jsonVersion": "1.5.3", "defaultGridSize": 16, "bgColor": "#000000", "externalLevels": false,
+      "defs": {
+        "tilesets": [ { "uid": 1, "identifier": "S", "relPath": "s.png", "pxWid": 64, "pxHei": 64,
+          "tileGridSize": 16, "__cWid": 4, "__cHei": 4 } ],
+        "layers": [], "entities": [],
+        "enums": [ { "identifier": "Kind", "uid": 7, "iconTilesetUid": 1, "values": [
+          { "id": "A", "color": 255, "tileRect": { "tilesetUid": 1, "x": 32, "y": 16, "w": 16, "h": 16 } },
+          { "id": "B", "color": 255 }
+        ] } ]
+      },
+      "levels": []
+    }
+    JSON
+    en = Flock::Ldtk::Project.parse(json).enum("Kind").not_nil!
+    # cell = (y // grid) * cWid + (x // grid) = (16//16)*4 + (32//16) = 6
+    en.value("A").not_nil!.tile_id.should eq(6)
+    en.value("B").not_nil!.tile_id.should be_nil
+  end
+
   it "parses multi-world projects (worlds[]) and flattens levels" do
     json = <<-JSON
     { "jsonVersion": "1.5.3", "defaultGridSize": 16, "bgColor": "#000000", "externalLevels": false,
