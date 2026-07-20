@@ -306,8 +306,10 @@ module Flock
         @auto_tiles.empty? ? @grid_tiles : @auto_tiles
       end
 
-      # IntGrid value at a cell (0 = empty).
+      # IntGrid value at a cell (0 = empty). Out-of-bounds cells return 0 (guarding cx against
+      # the row width too, so cx == c_wid does not bleed into the next row).
       def int_at(cx : Int32, cy : Int32) : Int32
+        return 0 if cx < 0 || cx >= @c_wid || cy < 0 || cy >= @c_hei
         @int_grid[cy * @c_wid + cx]? || 0
       end
     end

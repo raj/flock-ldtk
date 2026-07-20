@@ -92,6 +92,20 @@ describe Flock::Ldtk::Project do
     ig.int_grid_values[1].color.should eq("#FF0000")
   end
 
+  it "returns 0 for out-of-bounds IntGrid cells (no row bleed)" do
+    lvl = Flock::Ldtk::Project.parse(PROJECT).levels.first
+    ig = lvl.layers.find { |l| l.identifier == "Collisions" }.not_nil!
+    # csv is [0,0,0,0, 0,1,1,0, 0,1,1,0, 0,0,0,0] on a 4x4 grid; (1,2) is solid (index 9).
+    ig.int_at(1, 2).should eq(1)
+    # cx past the row (>= c_wid) must return 0, not the linear neighbour: int_at(5,1) would
+    # otherwise read index 1*4+5 == 9 == (1,2) == 1.
+    ig.int_at(5, 1).should eq(0)
+    ig.int_at(4, 0).should eq(0) # cx == c_wid (first out-of-row column)
+    ig.int_at(-1, 1).should eq(0)
+    ig.int_at(1, -1).should eq(0)
+    ig.int_at(1, 4).should eq(0) # cy == c_hei (past the last row)
+  end
+
   it "parses entities with grid/pixel position, tags, tile and typed fields" do
     lvl = Flock::Ldtk::Project.parse(PROJECT).levels.first
     ents = lvl.layers.find { |l| l.identifier == "Entities" }.not_nil!.entities
