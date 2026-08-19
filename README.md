@@ -9,6 +9,12 @@ into `Flock::Sprite`s and bridges LDtk entities and IntGrid cells to game logic.
 
 See [flock-tilemap](../flock-tilemap) for the Tiled/TMX equivalent.
 
+## Prerequisites
+
+Crystal `>= 1.16`. The parser is headless; rendering needs Flock's native stack — see the
+[Flock prerequisites](../flock#prerequisites-macos--metal) (`brew install sdl3 sdl3_image sdl3_ttf`,
+`wgpu-native` via `../wgpu-cr`). Resolved by relative path, so no `shards install`.
+
 ## Features
 
 - **Projects & worlds:** **multiple worlds** (`worlds[]`, legacy single-world too), levels
@@ -106,4 +112,4 @@ Like Flock, this shard resolves its dependency by relative path (`../flock`), so
 
 ## License
 
-MIT
+MIT — see [LICENSE](LICENSE).
