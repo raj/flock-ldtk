@@ -130,22 +130,42 @@ module Flock
                bounds : Tuple(Float32, Float32, Float32, Float32)? = nil) : Array(Flock::Texture)
       tex_by_uid = {} of Int32 => Flock::Texture
       owned = [] of Flock::Texture
-      project.tilesets.each do |uid, ts|
+      # Lazily load (and cache) a tileset's texture the first time a rendered layer/entity
+      # actually references it, so `only:` / `bounds` culling never pays to load tilesets no
+      # drawn level uses. A `textures` override wins and is NOT added to `owned` (the caller
+      # keeps ownership); returns nil for an unknown/embedded-atlas uid so callers warn.
+      tileset_tex = ->(uid : Int32) : Flock::Texture? {
+        if cached = tex_by_uid[uid]?
+          return cached
+        end
         if textures && (override = textures[uid]?)
           tex_by_uid[uid] = override
-        else
-          t = Flock::Texture.load(gpu, File.join(project.dir, ts.rel_path),
-            Flock::SamplerFilter::Nearest, Flock::SamplerWrap::Clamp, mipmaps: false)
-          owned << t
-          tex_by_uid[uid] = t
+          return override
         end
-      end
+        return nil unless (ts = project.tileset(uid))
+        t = Flock::Texture.load(gpu, File.join(project.dir, ts.rel_path),
+          Flock::SamplerFilter::Nearest, Flock::SamplerWrap::Clamp, mipmaps: false)
+        owned << t
+        tex_by_uid[uid] = t
+        t
+      }
 
       # LDtk lists layers top-first; iterate each level's layers bottom-up so a running z gives
       # the top layer the highest z (drawn last). Levels keep stacking as the counter grows.
       z = 0
       project.levels.each do |level|
         next if only && !only.includes?(level.identifier)
+
+        # Level background COLOR, below everything else in the level. Fills the level's
+        # rectangle (px_wid × px_hei) at the level's `__bgColor`, falling back to the project's
+        # `bgColor`. Same Y-flip / origin handling as the layers above it.
+        bg_hex = level.bg_color || project.bg_color
+        bcx = origin.x + level.world_x + level.px_wid / 2.0f32
+        bcy = origin.y - (level.world_y + level.px_hei / 2.0f32)
+        spawn_quad(world, bcx, bcy, level.px_wid.to_f32, level.px_hei.to_f32, z.to_f32,
+          parse_color(bg_hex, 1.0))
+        z += 1
+
         # Level background image, below the level's layers.
         if bgrel = level.bg_rel_path
           bgtex = Flock::Texture.load(gpu, File.join(project.dir, bgrel),
@@ -186,7 +206,7 @@ module Flock
               cx = origin.x + tlx + ew / 2.0f32
               cy = origin.y - (tly + eh / 2.0f32)
 
-              if (tl = ent.tile) && (etex = tex_by_uid[tl[0]]?) && (ets = project.tileset(tl[0]))
+              if (tl = ent.tile) && (etex = tileset_tex.call(tl[0])) && (ets = project.tileset(tl[0]))
                 _tuid, tx, ty, tw, th = tl
                 edef = project.entity_def(ent.identifier)
                 render_entity_tile(world, etex, ets.px_wid.to_f32, ets.px_hei.to_f32,
@@ -228,7 +248,7 @@ module Flock
           next if tiles.empty?
           uid = layer.tileset_uid || next
           ts = project.tileset(uid)
-          tex = tex_by_uid[uid]?
+          tex = tileset_tex.call(uid)
           # A missing tileset/texture means an embedded-atlas (unsupported) tileset, or an image
           # that failed to load. Warn once per uid rather than silently drawing nothing.
           if ts.nil? || tex.nil?
@@ -238,11 +258,13 @@ module Flock
 
           pw = ts.px_wid.to_f32
           ph = ts.px_hei.to_f32
-          gs = layer.grid_size.to_f32
-          # The sampled source window is the TILESET's tile size (the tile's actual pixel size),
-          # not the layer cell size; only the destination sprite uses the layer grid `gs`.
-          uw = ts.tile_grid_size.to_f32 / pw
-          uh = ts.tile_grid_size.to_f32 / ph
+          # Both the sampled source window AND the destination quad are the TILESET's tile size
+          # (the tile's actual pixel size), not the layer cell size. `px` anchors the tile's
+          # top-left, so the tile occupies `tileGridSize` px regardless of the layer grid. When
+          # tileGridSize == gridSize (the common case) this is identical to using the layer grid.
+          tgs = ts.tile_grid_size.to_f32
+          uw = tgs / pw
+          uh = tgs / ph
           lop = layer.opacity
           # Absolute top-left of this layer in LDtk space (level world pos + layer offset).
           base_x = level.world_x + layer.offset_x
@@ -251,15 +273,15 @@ module Flock
           tiles.each do |t|
             u = t.src_x / pw
             v = t.src_y / ph
-            cx = origin.x + base_x + t.px_x + gs / 2.0f32
-            cy = origin.y - (base_y + t.px_y + gs / 2.0f32)
+            cx = origin.x + base_x + t.px_x + tgs / 2.0f32
+            cy = origin.y - (base_y + t.px_y + tgs / 2.0f32)
             if b = bounds
               next if cx < b[0] || cy < b[1] || cx > b[2] || cy > b[3]
             end
             sx = t.flip_x? ? -1.0f32 : 1.0f32
             sy = t.flip_y? ? -1.0f32 : 1.0f32
             color = Flock::Color.new(1.0, 1.0, 1.0, lop * t.alpha)
-            e = spawn_sprite(world, tex, cx, cy, gs, gs, zbase, color, u, v, uw, uh, sx, sy)
+            e = spawn_sprite(world, tex, cx, cy, tgs, tgs, zbase, color, u, v, uw, uh, sx, sy)
             maybe_parallax(world, e, cx, cy, layer.parallax_x, layer.parallax_y)
           end
         end

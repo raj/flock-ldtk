@@ -60,7 +60,9 @@ module Flock
       end
 
       def bool(name : String, default : Bool = false) : Bool
-        (v = @values[name]?) ? (v.as_bool? || default) : default
+        # Distinguish an explicit `false` from an absent / non-bool value: `false || default`
+        # would wrongly yield a truthy default when the field really is false.
+        (v = @values[name]?) ? ((b = v.as_bool?).nil? ? default : b) : default
       end
 
       def string(name : String, default : String = "") : String
@@ -230,7 +232,7 @@ module Flock
       getter iid : String
       getter grid_x : Int32
       getter grid_y : Int32
-      getter px_x : Int32 # top-left of the entity's bounds, before pivot
+      getter px_x : Int32 # the entity's pivot anchor in layer pixels (LDtk `px`)
       getter px_y : Int32
       getter width : Int32
       getter height : Int32

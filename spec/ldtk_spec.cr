@@ -149,6 +149,24 @@ describe Flock::Ldtk::Project do
     f.ints("path").should eq([1, 2, 3])
   end
 
+  it "reads a Bool field, keeping an explicit false over a truthy default" do
+    f = Flock::Ldtk::Fields.new({
+      "flag" => JSON::Any.new(false),
+      "on"   => JSON::Any.new(true),
+      "num"  => JSON::Any.new(5_i64),
+    })
+    # Regression: `false || default` used to yield the default, losing an explicit false.
+    f.bool("flag", true).should be_false
+    f.bool("flag", false).should be_false
+    f.bool("on", false).should be_true
+    # Absent field → default, either polarity.
+    f.bool("missing", true).should be_true
+    f.bool("missing", false).should be_false
+    # Present but not a bool → default.
+    f.bool("num", true).should be_true
+    f.bool("num").should be_false
+  end
+
   it "parses enum definitions and tileset enum-tags + custom data" do
     json = <<-JSON
     { "jsonVersion": "1.5.3", "defaultGridSize": 16, "bgColor": "#000000", "externalLevels": false,
