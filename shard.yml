@@ -16,9 +16,9 @@ crystal: ">= 1.16.0"
 
 license: MIT
 
-# Flock is the neighboring shard. The renderer + entry point pull it in by relative path
-# (../flock), so `shards install` is not required to build the examples/specs — matching
-# Flock's own convention for sibling shards.
+# Flock is the base engine. Run `shards install` to fetch it (and, transitively,
+# wgpu-cr + sdl3-cr) into lib/ before building the examples/specs.
 dependencies:
   flock:
-    path: ../flock
+    github: raj/flock
+    version: ~> 0.1.0

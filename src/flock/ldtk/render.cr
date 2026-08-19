@@ -4,7 +4,7 @@
 #
 # Requires the native Flock stack (GPU/window). The parser (`ldtk.cr`) has no such dependency.
 require "./ldtk"
-require "../../../../flock/src/flock/gpu"
+require "flock/gpu"
 
 module Flock
   module Ldtk
