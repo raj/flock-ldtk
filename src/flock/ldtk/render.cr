@@ -11,7 +11,11 @@ module Flock
     extend self
 
     # Tileset uids we have already warned about (missing/embedded-atlas), to warn only once each.
+    # Module-level on purpose: `render` is a module function with no per-instance state.
     WARNED_MISSING_TILESETS = Set(Int32).new
+
+    # Malformed colors we have already warned about (see `parse_color`), same once-only idea.
+    WARNED_BAD_COLORS = Set(String).new
 
     # Attached by `render` to the sprites of a parallax layer. `apply_parallax` repositions
     # them each frame to `base + factor * camera` (factor 0 = world-fixed, 1 = camera-fixed).
@@ -321,10 +325,23 @@ module Flock
                   "(embedded-atlas tilesets are unsupported); its layers render nothing")
     end
 
-    # Parses an LDtk #RRGGBB color with a given alpha.
+    # Parses an LDtk #RRGGBB color with a given alpha. Malformed values (wrong length or
+    # non-hex characters) fall back to white with a warning instead of raising — a bad color
+    # must not kill the whole render.
     private def parse_color(hex : String, alpha : Float64) : Flock::Color
-      s = hex.lchop('#')
-      Flock::Color.new(s[0, 2].to_i(16) / 255.0, s[2, 2].to_i(16) / 255.0, s[4, 2].to_i(16) / 255.0, alpha)
+      if (rgb = Ldtk.parse_hex_color(hex))
+        Flock::Color.new(rgb[0] / 255.0, rgb[1] / 255.0, rgb[2] / 255.0, alpha)
+      else
+        warn_bad_color(hex)
+        Flock::Color.new(1.0, 1.0, 1.0, alpha)
+      end
+    end
+
+    # Warns (once per distinct value) that a color string is malformed and was replaced.
+    private def warn_bad_color(hex : String) : Nil
+      return unless WARNED_BAD_COLORS.add?(hex)
+      STDERR.puts("Flock::Ldtk: malformed color #{hex.inspect} (expected #RRGGBB), " \
+                  "falling back to white")
     end
 
     # Spawns a solid-color quad (a textureless Sprite = solid color) and returns it.
@@ -349,6 +366,10 @@ module Flock
       v0 = ty / ph
       fw = tw / pw # full-tile UV size
       fh = th / ph
+
+      # A non-positive source tile (malformed __tile w/h) would divide by zero in
+      # FitInside/Cover/FullSizeCropped (and misbehave in the other modes too) — skip it.
+      return if tw <= 0.0f32 || th <= 0.0f32
 
       case mode
       when "NineSlice"

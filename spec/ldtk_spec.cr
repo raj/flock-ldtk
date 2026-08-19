@@ -199,6 +199,58 @@ describe Flock::Ldtk::Project do
     en.value("B").not_nil!.tile_id.should be_nil
   end
 
+  it "derives an icon tile id honoring the tileset's spacing and padding" do
+    json = <<-JSON
+    { "jsonVersion": "1.5.3", "defaultGridSize": 16, "bgColor": "#000000", "externalLevels": false,
+      "defs": {
+        "tilesets": [ { "uid": 1, "identifier": "S", "relPath": "s.png", "pxWid": 64, "pxHei": 64,
+          "tileGridSize": 16, "spacing": 1, "padding": 2, "__cWid": 4, "__cHei": 4 } ],
+        "layers": [], "entities": [],
+        "enums": [ { "identifier": "Kind", "uid": 7, "iconTilesetUid": 1, "values": [
+          { "id": "A", "color": 255, "tileRect": { "tilesetUid": 1, "x": 19, "y": 2, "w": 16, "h": 16 } },
+          { "id": "B", "color": 255, "tileRect": { "tilesetUid": 1, "x": 36, "y": 19, "w": 16, "h": 16 } },
+          { "id": "C", "color": 255, "tileRect": { "tilesetUid": 1, "x": 1, "y": 5, "w": 16, "h": 16 } }
+        ] } ]
+      },
+      "levels": []
+    }
+    JSON
+    en = Flock::Ldtk::Project.parse(json).enum("Kind").not_nil!
+    # step = grid + spacing = 17; origin = padding = 2.
+    # A: ((2-2)//17)*4 + (19-2)//17  = 0*4 + 1 = 1
+    en.value("A").not_nil!.tile_id.should eq(1)
+    # B: ((19-2)//17)*4 + (36-2)//17 = 1*4 + 2 = 6
+    en.value("B").not_nil!.tile_id.should eq(6)
+    # C: x inside the padding margin → nil (no cell).
+    en.value("C").not_nil!.tile_id.should be_nil
+  end
+
+  it "raises LdtkError with a clear message on a malformed core field or invalid JSON" do
+    # A core field (__identifier) goes missing → bare KeyError is re-raised typed.
+    bad_field = PROJECT.gsub(%("__identifier": "Player", "iid": "p1",), %("iid": "p1",))
+    ex = expect_raises(Flock::Ldtk::LdtkError) { Flock::Ldtk::Project.parse(bad_field) }
+    ex.message.not_nil!.should contain("Invalid LDtk file")
+    ex.message.not_nil!.should contain("__identifier")
+    ex.cause.should_not be_nil
+
+    # A wrongly-typed core field (px not an array) → bare TypeCastError re-raised typed.
+    bad_type = PROJECT.gsub(%("px": [16,32]), %("px": 16))
+    ex2 = expect_raises(Flock::Ldtk::LdtkError) { Flock::Ldtk::Project.parse(bad_type) }
+    ex2.message.not_nil!.should contain("Invalid LDtk file")
+
+    # Outright invalid JSON → JSON::ParseException re-raised typed.
+    ex3 = expect_raises(Flock::Ldtk::LdtkError) { Flock::Ldtk::Project.parse("{ not json") }
+    ex3.message.not_nil!.should contain("Invalid LDtk file")
+  end
+
+  it "rejects malformed colors so the renderer can fall back to white (no crash)" do
+    Flock::Ldtk.parse_hex_color("#FF8800").should eq({255, 136, 0})
+    Flock::Ldtk.parse_hex_color("FF8800").should eq({255, 136, 0}) # leading # optional
+    Flock::Ldtk.parse_hex_color("#GG0000").should be_nil           # non-hex characters
+    Flock::Ldtk.parse_hex_color("#FF88").should be_nil             # wrong length
+    Flock::Ldtk.parse_hex_color("").should be_nil
+  end
+
   it "parses multi-world projects (worlds[]) and flattens levels" do
     json = <<-JSON
     { "jsonVersion": "1.5.3", "defaultGridSize": 16, "bgColor": "#000000", "externalLevels": false,

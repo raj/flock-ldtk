@@ -9,6 +9,22 @@ require "json"
 
 module Flock
   module Ldtk
+    # Raised when a .ldtk/.ldtkl document cannot be parsed: invalid JSON, or a missing /
+    # wrongly-typed core field (px, __identifier, pxWid, ...) that would otherwise surface
+    # as a bare KeyError / TypeCastError / IndexError. The originating exception is kept
+    # as `cause` for context.
+    class LdtkError < Exception
+    end
+
+    # Validates and parses an #RRGGBB string into {r, g, b} (0-255 each). Returns nil for
+    # malformed values (wrong length or non-hex characters) so callers can fall back — the
+    # renderer substitutes white and warns instead of raising.
+    def self.parse_hex_color(hex : String) : {Int32, Int32, Int32}?
+      s = hex.lchop('#')
+      return nil unless s.size == 6 && s.each_char.all?(&.hex?)
+      {s[0, 2].to_i(16), s[2, 2].to_i(16), s[4, 2].to_i(16)}
+    end
+
     # Typed custom field instances (on levels and entities). Values are kept as raw JSON with
     # LDtk's declared `__type`; typed accessors convert on demand.
     class Fields
@@ -521,6 +537,11 @@ module Flock
           doc["defaultGridSize"]?.try(&.as_i) || 16,
           doc["bgColor"]?.try(&.as_s?) || "#000000",
           tilesets, enums, entity_defs, worlds, levels, dir, external)
+      rescue ex : KeyError | TypeCastError | IndexError | JSON::ParseException | IO::Error
+        # A missing / wrongly-typed core field (px, __identifier, pxWid, ...) or an unreadable
+        # external level surfaces as a bare stdlib exception — re-raise it typed, with the
+        # location and the original cause attached.
+        raise LdtkError.new("Invalid LDtk file #{dir}: #{ex.class} #{ex.message}", ex)
       end
 
       private def self.parse_levels(arr : JSON::Any?, layer_defs : Hash(Int32, LayerDefInfo),
@@ -583,8 +604,10 @@ module Flock
 
       # The tile-grid cell id for an enum value's icon. Legacy projects carry a flat `tileId`;
       # modern ones carry a `tileRect` ({tilesetUid,x,y,w,h}) with no `tileId`, so the cell is
-      # derived from the rect's pixel origin and the referenced tileset's grid. Returns nil when
-      # neither is present or the tileset is unavailable (e.g. an embedded-atlas one, dropped).
+      # derived from the rect's pixel origin and the referenced tileset's grid — honoring the
+      # tileset's `padding` (margin around the image) and `spacing` (gap between tiles).
+      # Returns nil when neither is present or the tileset is unavailable (e.g. an
+      # embedded-atlas one, dropped).
       private def self.enum_tile_id(v : JSON::Any, icon_uid : Int32?,
                                     tilesets : Hash(Int32, TilesetDef)) : Int32?
         if id = v["tileId"]?.try(&.as_i?)
@@ -596,7 +619,11 @@ module Flock
         return nil unless ts.tile_grid_size > 0 && ts.c_wid > 0
         tx = tr["x"]?.try(&.as_i?) || 0
         ty = tr["y"]?.try(&.as_i?) || 0
-        (ty // ts.tile_grid_size) * ts.c_wid + (tx // ts.tile_grid_size)
+        step = ts.tile_grid_size + ts.spacing
+        lx = tx - ts.padding
+        ly = ty - ts.padding
+        return nil if lx < 0 || ly < 0
+        (ly // step) * ts.c_wid + (lx // step)
       end
     end
   end
