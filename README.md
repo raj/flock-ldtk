@@ -1,5 +1,11 @@
 # flock-ldtk
 
+[![build](https://img.shields.io/github/actions/workflow/status/raj/flock-ldtk/ci.yml?branch=main&label=build)](https://github.com/raj/flock-ldtk/actions/workflows/ci.yml)
+[![tests](https://img.shields.io/github/actions/workflow/status/raj/flock-ldtk/ci.yml?branch=main&label=tests)](https://github.com/raj/flock-ldtk/actions/workflows/ci.yml)
+[![coverage](https://coveralls.io/repos/github/raj/flock-ldtk/badge.svg?branch=main)](https://coveralls.io/github/raj/flock-ldtk?branch=main)
+[![version](https://img.shields.io/github/v/tag/raj/flock-ldtk?label=version&color=blue)](https://github.com/raj/flock-ldtk/tags)
+[![license](https://img.shields.io/github/license/raj/flock-ldtk?color=blue)](LICENSE)
+
 Parse [LDtk](https://ldtk.io/) (Level Designer Toolkit) projects and render them with the
 [Flock](../flock) ECS engine.
 
