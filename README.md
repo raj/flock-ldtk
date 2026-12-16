@@ -19,12 +19,13 @@ See [flock-tilemap](../flock-tilemap) for the Tiled/TMX equivalent.
 
 Crystal `>= 1.16`. The parser is headless; rendering needs Flock's native stack — see the
 [Flock prerequisites](../flock#prerequisites-macos--metal) (`brew install sdl3 sdl3_image sdl3_ttf`,
-`wgpu-native` via `../wgpu-cr`). Resolved by relative path, so no `shards install`.
+`wgpu-native` via `../wgpu-cr`). Run `shards install` first: it fetches Flock into `lib/`.
 
 ## Features
 
-- **Projects & worlds:** **multiple worlds** (`worlds[]`, legacy single-world too), levels
-  positioned in each, per-level background **color and image** (`bgRelPath`), **neighbours**
+- **Projects & worlds:** **multiple worlds** (`worlds[]`, or the usual single world), levels
+  positioned in each (linear layouts are laid out end to end; overlapping levels stack by
+  `worldDepth`), per-level background **color and image** (`bgRelPath`), **neighbours**
   (for streaming), typed custom fields, and **external levels** (`.ldtkl`).
 - **Layers:** `Tiles`, `AutoLayer`, `IntGrid` and `Entities`, kept in LDtk's top-first order,
   with per-layer opacity, visibility and pixel offset.
@@ -47,6 +48,11 @@ Crystal `>= 1.16`. The parser is headless; rendering needs Flock's native stack 
 Not covered: `parallaxScaling` (the depth-zoom variant of parallax; the offset is applied),
 re-running auto-layer *rules* (the resulting `autoLayerTiles` render correctly regardless),
 and the `toc` index (`spawn_entities` already iterates all entities).
+
+**Trusted input:** external paths (`externalRelPath`, tileset and background `relPath`) are
+resolved against the project's directory without any restriction, since LDtk projects commonly
+reference `../`. Only load projects you trust. `level_at` ignores `worldDepth`: where levels
+overlap it returns the first one in the file.
 
 ## Usage
 
@@ -113,8 +119,8 @@ crystal run examples/ldtk_coords_test.cr     # coordinate helpers
 WGPU_FRAMES=5 crystal run examples/show_ldtk.cr   # headless smoke
 ```
 
-Like Flock, this shard resolves its dependency by relative path (`../flock`), so no
-`shards install` is required to build the examples or specs.
+`crystal spec` needs no GPU. The render layer has its own specs, which do (and need
+`shards install`): `crystal spec gpu_spec`.
 
 ## License
 
