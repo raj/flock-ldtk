@@ -339,4 +339,53 @@ describe Flock::Ldtk::Project do
     File.delete(File.join(dir, "world.ldtk"))
     Dir.delete(dir)
   end
+
+  it "reads root levels when `worlds` is an empty array (single-world projects)" do
+    p = Flock::Ldtk::Project.parse(PROJECT.sub(%("levels": [), %("worlds": [], "levels": [)))
+    p.worlds.size.should eq(1)
+    p.levels.map(&.identifier).should eq(["Level_0"])
+  end
+
+  it "accepts an entity whose __tile is null" do
+    json = PROJECT.sub(%({ "tilesetUid": 1, "x": 0, "y": 0, "w": 16, "h": 16 }), "null")
+    json.should contain(%("__tile": null))
+    ent = Flock::Ldtk::Project.parse(json).levels.first.layers.first.entities.first
+    ent.identifier.should eq("Player")
+    ent.tile.should be_nil
+  end
+
+  it "lays linear worlds out end to end (LDtk writes worldX/worldY = -1)" do
+    level = ->(n : String) {
+      %({ "identifier": "#{n}", "iid": "#{n}", "uid": 0, "worldX": -1, "worldY": -1, "pxWid": 100, "pxHei": 40, "layerInstances": [] })
+    }
+    levels = "[#{level.call("A")}, #{level.call("B")}, #{level.call("C")}]"
+    pos = ->(json : String) { Flock::Ldtk::Project.parse(json).levels.map { |l| {l.world_x, l.world_y} } }
+
+    pos.call(%({ "defs": {}, "worldLayout": "LinearHorizontal", "worlds": [], "levels": #{levels} }))
+      .should eq([{0, 0}, {100, 0}, {200, 0}])
+    pos.call(%({ "defs": {}, "worldLayout": "LinearVertical", "worlds": [], "levels": #{levels} }))
+      .should eq([{0, 0}, {0, 40}, {0, 80}])
+    # Multi-worlds: the layout is per world.
+    pos.call(%({ "defs": {}, "levels": [], "worlds": [ { "worldLayout": "LinearHorizontal", "levels": #{levels} } ] }))
+      .should eq([{0, 0}, {100, 0}, {200, 0}])
+    # Manual layouts keep the file's positions.
+    pos.call(%({ "defs": {}, "worldLayout": "Free", "levels": #{levels} })).should eq([{-1, -1}] * 3)
+  end
+
+  it "reads entity def colors (hex strings)" do
+    Flock::Ldtk::Project.parse(PROJECT).entity_def("Player").not_nil!.color.should eq("#00FF00")
+  end
+
+  it "raises LdtkError for a non-object root and for out-of-range integers" do
+    expect_raises(Flock::Ldtk::LdtkError) { Flock::Ldtk::Project.parse("[]") }
+    expect_raises(Flock::Ldtk::LdtkError) do
+      Flock::Ldtk::Project.parse(PROJECT.sub(%("pxWid": 64, "pxHei": 64, "__bg), %("pxWid": 99999999999, "pxHei": 64, "__bg)))
+    end
+  end
+
+  it "reads worldDepth, defaulting to 0" do
+    Flock::Ldtk::Project.parse(PROJECT).levels.first.world_depth.should eq(0)
+    Flock::Ldtk::Project.parse(PROJECT.sub(%("worldX": 0), %("worldDepth": 2, "worldX": 0)))
+      .levels.first.world_depth.should eq(2)
+  end
 end

@@ -254,7 +254,7 @@ module Flock
         px = j["px"].as_a
         pivot = j["__pivot"]?.try(&.as_a)
         tile =
-          if t = j["__tile"]?
+          if t = j["__tile"]?.try(&.as_h?) # null for an entity drawn as a plain shape
             {t["tilesetUid"].as_i, t["x"].as_i, t["y"].as_i, t["w"].as_i, t["h"].as_i}
           end
         new(j["__identifier"].as_s, j["iid"]?.try(&.as_s) || "",
@@ -382,11 +382,14 @@ module Flock
       getter bg_pos : BgPos?
       # Adjacent levels: {neighbour level iid, direction ("n"/"s"/"e"/"w"/"<"/">"...)}.
       getter neighbours : Array(Tuple(String, String))
+      # Depth of the level in the world (LDtk `worldDepth`): greater = above, 0 by default.
+      # `render` stacks overlapping levels by it.
+      getter world_depth : Int32
 
       def initialize(@identifier, @iid, @uid, @world_x, @world_y, @px_wid, @px_hei,
                      @bg_color, @fields, @layers, @external_rel_path,
                      @bg_rel_path = nil, @bg_pos = nil,
-                     @neighbours = [] of Tuple(String, String))
+                     @neighbours = [] of Tuple(String, String), @world_depth = 0)
       end
     end
 
@@ -491,7 +494,9 @@ module Flock
 
         entity_defs = {} of String => EntityDef
         (defs["entities"]?.try(&.as_a) || [] of JSON::Any).each do |ed|
-          color = ed["color"]?.try(&.as_i?).try { |c| "#%06X" % (c & 0xFFFFFF) } || "#FFFFFF"
+          # Entity colors are "#rrggbb" strings (unlike enum values, whose colors are integers).
+          color = ed["color"]?.try(&.as_s?) ||
+                  ed["color"]?.try(&.as_i?).try { |c| "#%06X" % (c & 0xFFFFFF) } || "#FFFFFF"
           entity_defs[ed["identifier"].as_s] = EntityDef.new(
             ed["uid"].as_i, ed["identifier"].as_s, ed["width"]?.try(&.as_i?) || 16,
             ed["height"]?.try(&.as_i?) || 16, color,
@@ -518,20 +523,21 @@ module Flock
 
         external = doc["externalLevels"]?.try(&.as_bool?) || false
 
-        # Modern projects list `worlds`; legacy/single-world ones put `levels` at the root.
+        # `worlds` is only filled when the project enables multi-worlds. Otherwise LDtk writes an
+        # EMPTY `worlds` array (or none, in old files) and keeps the `levels` at the root.
         worlds =
-          if ws = doc["worlds"]?.try(&.as_a?)
+          if (ws = doc["worlds"]?.try(&.as_a?)) && !ws.empty?
             ws.map do |w|
               World.new(w["identifier"]?.try(&.as_s?) || "", w["iid"]?.try(&.as_s?) || "",
                 w["worldLayout"]?.try(&.as_s?) || "Free",
                 w["worldGridWidth"]?.try(&.as_i?) || 0, w["worldGridHeight"]?.try(&.as_i?) || 0,
-                parse_levels(w["levels"]?, layer_defs, dir, external))
+                parse_levels(w["levels"]?, layer_defs, dir, external, w["worldLayout"]?.try(&.as_s?)))
             end
           else
             [World.new(doc["identifier"]?.try(&.as_s?) || "World", doc["iid"]?.try(&.as_s?) || "",
               doc["worldLayout"]?.try(&.as_s?) || "Free",
               doc["worldGridWidth"]?.try(&.as_i?) || 0, doc["worldGridHeight"]?.try(&.as_i?) || 0,
-              parse_levels(doc["levels"]?, layer_defs, dir, external))]
+              parse_levels(doc["levels"]?, layer_defs, dir, external, doc["worldLayout"]?.try(&.as_s?)))]
           end
         levels = worlds.flat_map(&.levels)
 
@@ -539,20 +545,39 @@ module Flock
           doc["defaultGridSize"]?.try(&.as_i) || 16,
           doc["bgColor"]?.try(&.as_s?) || "#000000",
           tilesets, enums, entity_defs, worlds, levels, dir, external)
-      rescue ex : KeyError | TypeCastError | IndexError | JSON::ParseException | IO::Error
-        # A missing / wrongly-typed core field (px, __identifier, pxWid, ...) or an unreadable
-        # external level surfaces as a bare stdlib exception — re-raise it typed, with the
-        # location and the original cause attached.
+      rescue ex : LdtkError
+        raise ex
+      rescue ex : Exception
+        # A missing / wrongly-typed core field (px, __identifier, pxWid, ...), an out-of-range
+        # integer or an unreadable external level surfaces as a bare stdlib exception (JSON::Any
+        # even raises plain `Exception`) — re-raise it typed, with the location and the original
+        # cause attached.
         raise LdtkError.new("Invalid LDtk file #{dir}: #{ex.class} #{ex.message}", ex)
       end
 
       private def self.parse_levels(arr : JSON::Any?, layer_defs : Hash(Int32, LayerDefInfo),
-                                    dir : String, external : Bool) : Array(Level)
-        (arr.try(&.as_a?) || [] of JSON::Any).map { |lv| parse_level(lv, layer_defs, dir, external) }
+                                    dir : String, external : Bool, layout : String?) : Array(Level)
+        # Linear layouts carry no position (LDtk writes worldX = worldY = -1): the levels simply
+        # follow each other in file order, so lay them out end to end.
+        cursor = 0
+        (arr.try(&.as_a?) || [] of JSON::Any).map do |lv|
+          case layout
+          when "LinearHorizontal"
+            level = parse_level(lv, layer_defs, dir, external, {cursor, 0})
+            cursor += level.px_wid
+          when "LinearVertical"
+            level = parse_level(lv, layer_defs, dir, external, {0, cursor})
+            cursor += level.px_hei
+          else
+            level = parse_level(lv, layer_defs, dir, external)
+          end
+          level
+        end
       end
 
       private def self.parse_level(lv : JSON::Any, layer_defs : Hash(Int32, LayerDefInfo),
-                                   dir : String, external : Bool) : Level
+                                   dir : String, external : Bool,
+                                   position : {Int32, Int32}? = nil) : Level
         ext_path = lv["externalRelPath"]?.try(&.as_s?)
         # With external levels the layerInstances are null here and live in a separate .ldtkl.
         src = lv
@@ -580,10 +605,12 @@ module Flock
 
         Level.new(
           lv["identifier"].as_s, lv["iid"]?.try(&.as_s) || "", lv["uid"].as_i,
-          lv["worldX"]?.try(&.as_i) || 0, lv["worldY"]?.try(&.as_i) || 0,
+          position.try(&.[0]) || lv["worldX"]?.try(&.as_i) || 0,
+          position.try(&.[1]) || lv["worldY"]?.try(&.as_i) || 0,
           lv["pxWid"].as_i, lv["pxHei"].as_i,
           lv["__bgColor"]?.try(&.as_s?), Fields.parse(lv["fieldInstances"]?),
-          layers, ext_path, lv["bgRelPath"]?.try(&.as_s?), bg_pos, neighbours)
+          layers, ext_path, lv["bgRelPath"]?.try(&.as_s?), bg_pos, neighbours,
+          lv["worldDepth"]?.try(&.as_i?) || 0)
       end
 
       private def self.parse_layer(li : JSON::Any, layer_defs : Hash(Int32, LayerDefInfo)) : LayerInstance
