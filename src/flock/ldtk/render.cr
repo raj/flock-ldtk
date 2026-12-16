@@ -73,6 +73,12 @@ module Flock
     def install(app : Flock::App, path : String, origin : Flock::Vec2 = Flock::Vec2.new,
                 intgrid : Bool = false) : Nil
       app.add_startup do |world, _cmd|
+        # Double-install guard: `Loaded` is a single resource, so a second install would
+        # release the first project's textures while its sprites still draw with them.
+        if world.resource?(Loaded)
+          raise "Flock::Ldtk.install called twice: a project is already loaded " \
+                "(use Project.load + render to show several)"
+        end
         gpu = world.resource(Flock::GpuContext)
         project = Project.load(path)
         world.insert_resource(Loaded.new(project, render(project, world, gpu, origin, intgrid: intgrid)))
@@ -129,7 +135,9 @@ module Flock
                only : Enumerable(String)? = nil,
                bounds : Tuple(Float32, Float32, Float32, Float32)? = nil) : Array(Flock::Texture)
       tex_by_uid = {} of Int32 => Flock::Texture
+      bg_by_path = {} of String => Flock::Texture # levels often share one background image
       owned = [] of Flock::Texture
+      first_sprite = world.storage(Flock::Sprite).size # see the rescue below
       # Lazily load (and cache) a tileset's texture the first time a rendered layer/entity
       # actually references it, so `only:` / `bounds` culling never pays to load tilesets no
       # drawn level uses. A `textures` override wins and is NOT added to `owned` (the caller
@@ -152,8 +160,9 @@ module Flock
 
       # LDtk lists layers top-first; iterate each level's layers bottom-up so a running z gives
       # the top layer the highest z (drawn last). Levels keep stacking as the counter grows.
+      # Levels at a greater `worldDepth` go above (stable: file order within one depth).
       z = 0
-      project.levels.each do |level|
+      project.levels.sort_by(&.world_depth).each do |level|
         next if only && !only.includes?(level.identifier)
 
         # Level background COLOR, below everything else in the level. Fills the level's
@@ -168,9 +177,12 @@ module Flock
 
         # Level background image, below the level's layers.
         if bgrel = level.bg_rel_path
-          bgtex = Flock::Texture.load(gpu, File.join(project.dir, bgrel),
-            Flock::SamplerFilter::Linear, Flock::SamplerWrap::Clamp, mipmaps: false)
-          owned << bgtex
+          bgtex = bg_by_path[bgrel]? || begin
+            t = Flock::Texture.load(gpu, File.join(project.dir, bgrel),
+              Flock::SamplerFilter::Linear, Flock::SamplerWrap::Clamp, mipmaps: false)
+            owned << t
+            bg_by_path[bgrel] = t
+          end
           iw = bgtex.width.to_f32
           ih = bgtex.height.to_f32
           if bp = level.bg_pos
@@ -288,6 +300,14 @@ module Flock
       end
 
       owned
+    rescue ex
+      # An image failed to load part-way: the caller never gets `owned`, so undo everything —
+      # despawn what this call spawned (it may use those textures), then release them.
+      if first_sprite && owned
+        world.storage(Flock::Sprite).entities[first_sprite..].each { |e| world.despawn(e) }
+        owned.each(&.release)
+      end
+      raise ex
     end
 
     # Yields every entity of every Entities layer, together with its anchor position in Flock
