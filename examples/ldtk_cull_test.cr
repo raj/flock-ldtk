@@ -1,5 +1,5 @@
 # Tests render culling: `only` (render only named levels) and `bounds` (skip tiles outside a
-# world rectangle). Two 2x2-tile levels side by side; count the spawned sprites.
+# world rectangle). Two 2x2-tile levels side by side; count the spawned tiles.
 #
 #   crystal run examples/ldtk_cull_test.cr   # exit 0 if OK
 require "../src/flock-ldtk"
@@ -33,7 +33,8 @@ def count(proj, gpu, tex, only : Array(String)? = nil, bounds : Tuple(Float32, F
   world = Flock::World.new
   owned = Flock::Ldtk.render(proj, world, gpu, textures: {1 => tex}, only: only, bounds: bounds)
   n = 0
-  world.query(Flock::Sprite) { |_e, _s| n += 1 }
+  # Tiles only: each level also spawns an untextured quad for its background color.
+  world.query(Flock::Sprite) { |_e, s| n += 1 if s.value.texture }
   owned.each(&.release)
   n
 end
